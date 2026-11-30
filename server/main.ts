@@ -11,7 +11,8 @@ import { attempt, attemptAsync } from '../src/lib/attempt';
 import { AppController } from '../src/store/controller';
 import { loadState, type PersistedState } from '../src/store/storage';
 import { createRequestHandler } from './api';
-import { fileStore, loadConfig, loadTls, type HttpsConfig } from './config';
+import { fileStore, loadConfig, loadTls, saveClimAddress, type HttpsConfig } from './config';
+import { findUnit, subnetCandidates } from './discovery';
 import { LocalClim } from './LocalClim';
 import { PushHub } from './push';
 import { fetchOutdoorTemp } from './weather';
@@ -35,9 +36,17 @@ const lanAddresses = (scheme: 'http' | 'https', port: number): string =>
     .map((info) => `${scheme}://${info?.address}:${port}`)
     .join(' ou ');
 
-const config = loadConfig(join(ROOT, 'clim.config.json'));
+const configFile = join(ROOT, 'clim.config.json');
+const config = loadConfig(configFile);
 const store = fileStore(join(ROOT, 'clim.state.json'));
-const device = new LocalClim(config.clim, { store });
+const device = new LocalClim(config.clim, {
+  store,
+  rediscover: () => findUnit(subnetCandidates()),
+  onAddressChange: (address) => {
+    attempt(() => saveClimAddress(configFile, address));
+    console.log(`Clim retrouvée à une nouvelle adresse : ${address}.`);
+  },
+});
 const push = new PushHub({
   store,
   contact: config.contact,

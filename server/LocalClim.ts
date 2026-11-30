@@ -19,6 +19,7 @@ const POLL_MS = 10_000;
 const SETTLE_MS = 4000;
 const FLUSH_MS = 150;
 const MAX_FAILURES = 3;
+const REDISCOVER_EVERY_MS = 5 * 60_000;
 const STORE_KEY = 'clim.local.v1';
 const FIELDS: readonly Field[] = ['power', 'mode', 'temp', 'fan', 'vaneV', 'vaneH'];
 
@@ -27,6 +28,9 @@ export interface LocalClimOptions {
   settleMs?: number;
   flushMs?: number;
   store?: KeyValueStore;
+  rediscover?: () => Promise<string | null>;
+  rediscoverEveryMs?: number;
+  onAddressChange?: (address: string) => void;
 }
 
 interface Saved {
@@ -76,11 +80,16 @@ export class LocalClim implements ClimDevice {
   readonly kind = 'local' as const;
   readonly label = 'En ligne';
 
-  private readonly address: string;
+  private address: string;
   private readonly pollMs: number;
   private readonly settleMs: number;
   private readonly flushMs: number;
   private readonly store: KeyValueStore | null;
+  private readonly rediscover: (() => Promise<string | null>) | null;
+  private readonly rediscoverEveryMs: number;
+  private readonly onAddressChange: ((address: string) => void) | null;
+  private searching = false;
+  private lastSearchAt = Number.NEGATIVE_INFINITY;
   private settings: ClimSettings;
   private synced: UnitSettings | null;
   private roomTemp = 20;
@@ -103,6 +112,9 @@ export class LocalClim implements ClimDevice {
     this.settleMs = options.settleMs ?? SETTLE_MS;
     this.flushMs = options.flushMs ?? FLUSH_MS;
     this.store = options.store ?? null;
+    this.rediscover = options.rediscover ?? null;
+    this.rediscoverEveryMs = options.rediscoverEveryMs ?? REDISCOVER_EVERY_MS;
+    this.onAddressChange = options.onAddressChange ?? null;
     const saved = this.load();
     this.settings = saved?.settings ?? { ...DEFAULT_SETTINGS, power: false };
     this.synced = saved?.synced ?? null;
@@ -187,10 +199,29 @@ export class LocalClim implements ClimDevice {
 
   private fail(): void {
     this.failures += 1;
-    if (this.failures >= MAX_FAILURES && this.online) {
+    if (this.failures < MAX_FAILURES) return;
+    if (this.online) {
       this.online = false;
       this.emit();
     }
+    this.search();
+  }
+
+  private search(): void {
+    const now = Date.now();
+    if (!this.rediscover || this.searching || now - this.lastSearchAt < this.rediscoverEveryMs) return;
+    this.searching = true;
+    this.lastSearchAt = now;
+    void this.rediscover()
+      .catch(() => null)
+      .then((found) => {
+        this.searching = false;
+        if (!found || found === this.address) return;
+        this.address = found;
+        this.failures = 0;
+        this.lastPollAt = 0;
+        this.onAddressChange?.(found);
+      });
   }
 
   private accept(status: UnitStatus): void {

@@ -289,3 +289,46 @@ describe('options pilotées par l’appli', () => {
     expect(new LocalClim(unit.address, { ...FAST, store }).getState().settings.power).toBe(false);
   });
 });
+
+describe('changement d’adresse de la clim', () => {
+  const lost = async (clim: LocalClim): Promise<void> => {
+    await vi.waitFor(() => {
+      clim.tick();
+      expect(clim.getState().online).toBe(true);
+    });
+  };
+
+  it('retrouve la clim à sa nouvelle adresse et la signale', async () => {
+    const moved: string[] = [];
+    const clim = new LocalClim('127.0.0.1:1', {
+      ...FAST,
+      rediscoverEveryMs: 0,
+      rediscover: () => Promise.resolve(unit.address),
+      onAddressChange: (address) => moved.push(address),
+    });
+    await lost(clim);
+    expect(moved).toEqual([unit.address]);
+  });
+
+  it('ne relance pas de recherche avant le délai prévu', async () => {
+    let searches = 0;
+    const clim = new LocalClim('127.0.0.1:1', {
+      ...FAST,
+      rediscoverEveryMs: 60_000,
+      rediscover: () => {
+        searches += 1;
+        return Promise.resolve(null);
+      },
+    });
+    await vi.waitFor(() => {
+      clim.tick();
+      expect(searches).toBe(1);
+    });
+    for (let round = 0; round < 5; round += 1) {
+      clim.tick();
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+    expect(searches).toBe(1);
+    expect(clim.getState().online).toBe(false);
+  });
+});

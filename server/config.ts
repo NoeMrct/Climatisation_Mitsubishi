@@ -49,6 +49,11 @@ export function loadConfig(file: string): Config {
   };
 }
 
+export function saveClimAddress(file: string, address: string): void {
+  const saved = readJson<Record<string, unknown>>(file) ?? {};
+  writeFileSync(file, `${JSON.stringify({ ...saved, clim: address }, null, 2)}\n`);
+}
+
 export function loadTls(https: HttpsConfig, root: string): Tls | null {
   const read = (file: string): Buffer => readFileSync(resolve(root, file));
   return attempt(() => ({ cert: read(https.cert), key: read(https.key) })) ?? null;

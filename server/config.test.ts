@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { DEFAULT_CONFIG, DEFAULT_HTTPS, fileStore, loadConfig, loadTls } from './config';
+import { DEFAULT_CONFIG, DEFAULT_HTTPS, fileStore, loadConfig, loadTls, saveClimAddress } from './config';
 
 let folder: string;
 
@@ -101,5 +101,18 @@ describe('état enregistré sur disque', () => {
     const store = fileStore(join(folder, 'absent', 'clim.state.json'));
     expect(() => store.set('clé', 'valeur')).not.toThrow();
     expect(store.get('clé')).toBe('valeur');
+  });
+});
+
+describe('nouvelle adresse de la clim', () => {
+  it('remplace l’adresse sans toucher au reste de la configuration', () => {
+    const file = join(folder, 'clim.config.json');
+    writeFileSync(file, JSON.stringify({ clim: '192.168.1.21', port: 9000, https: { port: 9443 } }));
+    saveClimAddress(file, '192.168.1.20');
+    expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual({
+      clim: '192.168.1.20',
+      port: 9000,
+      https: { port: 9443 },
+    });
   });
 });
