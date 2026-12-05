@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { SETPOINT_RANGE, currentSetpoint, hasSetpoint } from '../domain/capabilities';
+import { currentSetpoint, hasSetpoint } from '../domain/capabilities';
 import { formatMinute, formatTemp } from '../domain/format';
 import {
   DAYS,
@@ -16,6 +16,7 @@ import {
   type Slot,
 } from '../domain/schedule';
 import { useApp, useController } from '../store/hooks';
+import { profileOf } from '../store/view';
 import { Section, Stepper, SubHeader, Switch, TimeField } from '../ui/controls';
 import { Icon } from '../ui/icons';
 import { DayBar } from '../ui/panels';
@@ -127,14 +128,14 @@ function CopySheet({ dayName, onConfirm, onClose }: CopySheetProps) {
 }
 
 export function Programme() {
-  const { schedule, now, clim } = useApp();
+  const { schedule, now, clim, device } = useApp();
   const controller = useController();
   const [day, setDay] = useState(() => dayIndexOf(now));
   const [editing, setEditing] = useState<{ slot: Slot; isNew: boolean } | null>(null);
   const [copying, setCopying] = useState(false);
 
   const { settings } = clim;
-  const range = SETPOINT_RANGE[hasSetpoint(settings.mode) ? settings.mode : 'heat'];
+  const range = profileOf(device).setpointRange[hasSetpoint(settings.mode) ? settings.mode : 'heat'];
   const defaultTemp = currentSetpoint(settings) ?? 21;
   const slots = schedule.days[day];
 

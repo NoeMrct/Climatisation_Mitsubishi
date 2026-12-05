@@ -2,7 +2,7 @@ export type Mode = 'auto' | 'cool' | 'dry' | 'heat' | 'fan';
 
 export type SetpointMode = 'auto' | 'cool' | 'heat';
 
-export type FanSpeed = 'auto' | 'quiet' | 1 | 2 | 3 | 4;
+export type FanSpeed = 'auto' | 'quiet' | 1 | 2 | 3 | 4 | 5;
 
 export type VaneStep = 0 | 1 | 2 | 3 | 4;
 

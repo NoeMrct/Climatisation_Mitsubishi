@@ -1,14 +1,21 @@
 import { describe, expect, it } from 'vitest';
+import { DAIKIN_PROFILE } from '../device/onecta';
+import { MITSUBISHI_PROFILE } from '../domain/profile';
 import { makeController, makeSnapshot } from '../test/fixtures';
 import {
   ACCENTS,
+  MODE_LIST,
   climLook,
   fanLabel,
   forecastDetail,
   modeInfo,
+  modeSub,
+  offeredModes,
+  profileOf,
   programText,
   regulationLine,
   statusText,
+  steersAirflow,
   upcomingStart,
 } from './view';
 
@@ -42,6 +49,26 @@ describe('aspect de la clim', () => {
   it('nomme la ventilation et les modes', () => {
     expect([fanLabel('auto'), fanLabel('quiet'), fanLabel(3)]).toEqual(['Auto', 'Silencieux', 'Vitesse 3']);
     expect(modeInfo('dry')).toMatchObject({ name: 'Déshumidification', short: 'Déshumid.' });
+  });
+});
+
+describe('ce que sait faire l’unité', () => {
+  it('suppose la Mitsubishi quand le serveur ne précise rien', () => {
+    const { device } = makeSnapshot();
+    expect(device.profile).toBeUndefined();
+    expect(profileOf(device)).toBe(MITSUBISHI_PROFILE);
+    expect(MODE_LIST.map((item) => modeSub(item, MITSUBISHI_PROFILE))).toEqual(MODE_LIST.map((item) => item.sub));
+    expect(offeredModes(MITSUBISHI_PROFILE)).toEqual(MODE_LIST);
+    expect(steersAirflow(MITSUBISHI_PROFILE)).toBe(true);
+  });
+
+  it('adapte les modes, leurs plages et les volets à une Daikin', () => {
+    const profile = { ...DAIKIN_PROFILE, modes: ['cool', 'dry', 'fan'] as const };
+    expect(profileOf({ kind: 'onecta', label: 'En ligne', profile })).toBe(profile);
+    expect(offeredModes(profile).map((item) => item.mode)).toEqual(['cool', 'dry', 'fan']);
+    expect(modeSub(modeInfo('cool'), profile)).toBe('Consigne de 18 à 31°');
+    const fixed = { ...profile.airflow, autoV: null, swingV: false, swingH: false };
+    expect(steersAirflow({ ...profile, airflow: fixed })).toBe(false);
   });
 });
 

@@ -6,6 +6,8 @@ téléphone et le PC, en local : pas de compte cloud, pas de matériel à ajoute
 - **Avec le serveur**, l'appli pilote la vraie unité par son interface Wi-Fi intégrée et partage le même état entre
   tous les appareils du réseau.
 - **Sans serveur**, elle tourne seule dans le navigateur avec une clim simulée : pratique pour développer et tester.
+- **Daikin** : la même appli pilote aussi une Daikin récente, par le cloud officiel Daikin Onecta, et se règle sur ce
+  que l'unité sait faire. Voir [Clim Daikin](#clim-daikin-cloud-onecta).
 
 ## Aperçu
 
@@ -48,6 +50,7 @@ téléphone et le PC, en local : pas de compte cloud, pas de matériel à ajoute
 
 - Node.js 22 ou plus récent.
 - Pour la vraie clim : une unité dont l'interface Wi-Fi d'origine est connectée au réseau local (appairage WPS).
+- Pour une Daikin : une unité visible dans l'appli Onecta et un compte développeur Daikin, gratuit.
 
 ## Démarrage rapide (simulateur)
 
@@ -72,11 +75,13 @@ Au premier lancement, le serveur crée `clim.config.json` à la racine (modèle 
 
 | Clé       | Rôle                                                                              |
 | --------- | --------------------------------------------------------------------------------- |
-| `clim`    | Adresse IP de l'unité sur le réseau local                                         |
+| `marque`  | `mitsubishi` (par défaut) ou `daikin`                                             |
+| `clim`    | Adresse IP de l'unité sur le réseau local (Mitsubishi)                            |
 | `port`    | Port du serveur (8787 par défaut)                                                 |
 | `meteo`   | Latitude et longitude utilisées pour la température dehors                        |
 | `https`   | Port, certificat et clé d'un accès HTTPS en plus (`null` : éteint), voir plus bas |
 | `contact` | Adresse `https:` ou `mailto:` transmise aux services de push avec chaque envoi    |
+| `daikin`  | Identifiants de l'API Daikin, voir [Clim Daikin](#clim-daikin-cloud-onecta)       |
 
 `node outils/trouver-clim.mjs` cherche l'unité sur le réseau et affiche son adresse. Un bail DHCP fixe évite
 qu'elle change.
@@ -141,6 +146,69 @@ Sur l'iPhone :
 
 Le dossier `certs/` est ignoré par git. Un bail DHCP fixe pour le PC évite de refaire le certificat.
 
+## Clim Daikin (cloud Onecta)
+
+Une Daikin récente, pilotée par l'appli **Onecta**, n'offre pas d'accès local : le serveur passe par l'API cloud
+officielle de Daikin. Elle est gratuite, demande un compte développeur et accepte 200 appels par 24 heures glissantes.
+
+### Mise en route
+
+1. Vérifier que la clim apparaît dans l'appli Onecta.
+2. Sur [developer.cloud.daikineurope.com](https://developer.cloud.daikineurope.com), se connecter avec le **même compte
+   que l'appli Onecta**, puis créer une application. Comme adresse de redirection (_Redirect URI_), donner
+   `http://<ip-du-pc>:8787/api/daikin/retour`, avec l'adresse du PC du serveur (un bail DHCP fixe évite qu'elle change).
+   Noter le _Client ID_ et le _Client Secret_.
+3. Dans `clim.config.json` :
+
+   ```json
+   "marque": "daikin",
+   "daikin": {
+     "client": "Client ID",
+     "secret": "Client Secret",
+     "retour": "http://192.168.1.20:8787/api/daikin/retour",
+     "unite": null
+   }
+   ```
+
+   `unite` ne sert que s'il y a plusieurs unités sur le compte : nom affiché dans Onecta, ou identifiant.
+
+4. Lancer `npm run demarrer`, puis ouvrir `http://localhost:8787/api/daikin/connexion` sur le PC du serveur. Se
+   connecter chez Daikin et accepter : une page « Clim Daikin reliée » confirme la liaison. C'est à faire une seule
+   fois, le serveur renouvelle ensuite ses jetons tout seul.
+
+La console du serveur indique l'unité reliée, une autorisation à refaire ou un quota atteint. Avec un accès
+[Tailscale](#accès-depuis-lextérieur-tailscale), l'adresse de redirection peut aussi être
+`https://<pc>.<tailnet>.ts.net/api/daikin/retour`, pour autoriser depuis n'importe où.
+
+### Fonctionnement
+
+- Les ordres partent environ 2 secondes après le dernier geste, regroupés : seuls les réglages qui changent sont
+  envoyés, à raison d'un appel par réglage.
+- L'état est relevé toutes les 9 minutes environ, pour garder 40 appels par jour aux ordres. Le rythme ralentit quand
+  les ordres entament cette réserve. Un relevé de confirmation suit chaque ordre, une minute plus tard.
+- Un réglage fait à la télécommande ou dans Onecta apparaît dans l'appli au relevé suivant.
+- L'appli se règle sur ce que l'unité annonce : modes, 3 à 5 vitesses, mode silencieux, plages de consigne et volets.
+  Selon le modèle, le flux se règle par oscillation, par flux confort ou par positions fixes (glisser en hauteur).
+- Powerful utilise celui de l'unité quand elle le propose. Econo Cool, i-save et le mode nuit sont reproduits par
+  l'appli, comme sur la Mitsubishi.
+- La température extérieure vient de l'unité, à défaut de la météo.
+- Une unité dont le module Wi-Fi a perdu le cloud passe hors ligne ; les ordres attendent son retour.
+
+## Accès depuis l'extérieur (Tailscale)
+
+Pour piloter la clim en 4G sans rien ouvrir sur la box, [Tailscale](https://tailscale.com) relie ses propres appareils
+par un réseau privé, gratuit pour un usage personnel. Valable pour les deux marques.
+
+1. Installer Tailscale sur le PC du serveur et sur le téléphone, connectés au même compte.
+2. Sur le PC : `tailscale serve --bg 8787`. Si Tailscale demande d'activer HTTPS, suivre le lien affiché.
+   `tailscale serve status` donne l'adresse, du type `https://pc-salon.tailnet-1234.ts.net`.
+3. Ouvrir cette adresse sur le téléphone, installer l'appli, puis activer les notifications push.
+
+- Seuls les appareils du compte Tailscale joignent cette adresse : rien n'est exposé à Internet.
+- Le certificat est reconnu partout : sur iPhone, ni mkcert ni profil à installer.
+- La même adresse sert à la maison et dehors, tant que Tailscale reste actif sur le téléphone (VPN à la demande).
+- Ne jamais rediriger le port 8787 depuis la box : le serveur n'a pas d'authentification.
+
 ## Scripts
 
 | Commande               | Rôle                                                  |
@@ -163,6 +231,7 @@ src/
   domain/      Règles pures, sans React ni navigateur
     types.ts          Modes, ventilation, volets, ordres envoyés à la clim
     capabilities.ts   Ce que sait faire l'unité (plages de consigne, durées)
+    profile.ts        Profil de chaque marque : modes, vitesses, plages, volets
     clim.ts           Effet de chaque ordre sur les réglages
     airflow.ts        Géométrie de la scène : glisser, caler, incliner le jet
     regulation.ts     Thermostat à hystérésis
@@ -174,6 +243,7 @@ src/
     ClimDevice.ts     Interface que toute liaison respecte
     SimulatedClim.ts  Clim simulée
     mitsubishi.ts     Lecture et écriture des trames de l'unité
+    onecta.ts         Daikin : lecture de l'état Onecta, ordres à envoyer, réglages faits ailleurs
     clock.ts          Horloge réelle ou accélérée
   store/       État de l'appli
     controller.ts        AppController : programme, régulation, prévision, annonce des notifications
@@ -196,6 +266,13 @@ server/
   webPush.ts    Protocole Web Push : chiffrement du message et identification VAPID
   config.ts     Configuration, certificat HTTPS et état enregistrés sur disque
   weather.ts    Température extérieure
+  daikin/       Liaison Daikin par le cloud Onecta
+    auth.ts         Autorisation OAuth et jetons
+    client.ts       API Onecta, quota et erreurs
+    pace.ts         Rythme des relevés selon le quota
+    DaikinClim.ts   Relevés, ordres groupés, réglages faits ailleurs
+    routes.ts       Pages d'autorisation
+    setup.ts        Assemblage et messages de la console
 outils/        Recherche de l'unité sur le réseau
 ```
 
@@ -213,6 +290,8 @@ au simulateur ou au serveur.
 | `GET /api/push/key`             | Clé publique VAPID du serveur                                                          |
 | `POST /api/push/subscription`   | Abonne un appareil : `{ "endpoint": "...", "keys": {...}, "device": "phone" }`         |
 | `DELETE /api/push/subscription` | Désabonne un appareil : `{ "endpoint": "..." }`                                        |
+| `GET /api/daikin/connexion`     | Daikin : ouvre la page d'autorisation de Daikin                                        |
+| `GET /api/daikin/retour`        | Daikin : adresse de redirection, termine l'autorisation                                |
 
 ## Régulation et prévision
 
@@ -270,8 +349,14 @@ RFC 8291. La paire de clés VAPID est créée au premier lancement et conservée
 - Une notification passe par le service de push du navigateur : son contenu est chiffré de bout en bout, mais le
   PC du serveur et l'appareil doivent tous deux avoir accès à Internet.
 - Hors du réseau local, les boutons d'une notification ne joignent pas le serveur : une notification le signale.
+  Avec Tailscale actif sur le téléphone, ils fonctionnent partout.
+- Daikin : l'appli voit un réglage fait ailleurs avec jusqu'à une dizaine de minutes de retard, et la régulation suit
+  la température au même rythme.
+- Daikin : les 200 appels par jour valent pour le compte Daikin, partagés avec toute autre intégration branchée dessus.
+- Daikin : consigne au degré près ; une consigne au demi-degré réglée ailleurs s'affiche arrondie.
+- Daikin : les jetons d'accès (`clim.state.json`) et le secret (`clim.config.json`) restent sur le PC, hors de git.
 
 ## Avertissement
 
-Projet personnel, sans lien avec Mitsubishi Electric. Le protocole local n'est pas documenté par le constructeur :
-à utiliser en connaissance de cause.
+Projet personnel, sans lien avec Mitsubishi Electric ni Daikin. Le protocole local Mitsubishi n'est pas documenté par
+le constructeur : à utiliser en connaissance de cause. L'API Onecta est celle que Daikin publie pour les développeurs.
