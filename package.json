@@ -2,7 +2,7 @@
   "name": "climatisation-mitsubishi",
   "private": true,
   "version": "1.0.0",
-  "description": "Pilotage local d’une climatisation Mitsubishi Electric MSZ-FT : appli web installable et serveur Node.",
+  "description": "Pilotage d’une climatisation Mitsubishi Electric MSZ-FT en local, ou d’une Daikin par le cloud Onecta : appli web installable et serveur Node.",
   "type": "module",
   "engines": {
     "node": ">=22"

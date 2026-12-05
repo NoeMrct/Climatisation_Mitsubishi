@@ -2,6 +2,7 @@ import type { Look } from '../domain/airflow';
 import type { ForecastDetail, Prediction } from '../domain/forecast';
 import { formatClock, formatTemp } from '../domain/format';
 import { activeRegulation } from '../domain/options';
+import { MITSUBISHI_PROFILE, type DeviceProfile } from '../domain/profile';
 import { targetOf, type RegulationSettings } from '../domain/regulation';
 import { describeEvent } from '../domain/schedule';
 import type { Activity, ClimState, FanSpeed, Mode } from '../domain/types';
@@ -37,6 +38,20 @@ export const MODE_LIST: readonly ModeInfo[] = [
 ];
 
 export const modeInfo = (mode: Mode): ModeInfo => MODE_LIST.find((item) => item.mode === mode) ?? MODE_LIST[0];
+
+export const profileOf = (device: Snapshot['device']): DeviceProfile => device.profile ?? MITSUBISHI_PROFILE;
+
+export function modeSub(item: ModeInfo, profile: DeviceProfile): string {
+  if (item.mode !== 'cool' && item.mode !== 'heat') return item.sub;
+  const { min, max } = profile.setpointRange[item.mode];
+  return `Consigne de ${min} à ${max}°`;
+}
+
+export const offeredModes = (profile: DeviceProfile): readonly ModeInfo[] =>
+  MODE_LIST.filter((item) => profile.modes.includes(item.mode));
+
+export const steersAirflow = ({ airflow }: DeviceProfile): boolean =>
+  airflow.autoV !== null || airflow.swingV || airflow.swingH || airflow.split;
 
 export interface ClimLook {
   look: Look;
