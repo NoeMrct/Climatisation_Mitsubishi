@@ -1,14 +1,22 @@
 import { describe, expect, it } from 'vitest';
+import { DAIKIN_PROFILE } from '../device/daikin';
+import { MITSUBISHI_PROFILE } from '../domain/profile';
 import { makeController, makeSnapshot } from '../test/fixtures';
 import {
   ACCENTS,
+  MODE_LIST,
   climLook,
   fanLabel,
   forecastDetail,
+  linkText,
   modeInfo,
+  modeSub,
+  offeredModes,
+  profileOf,
   programText,
   regulationLine,
   statusText,
+  steersAirflow,
   upcomingStart,
 } from './view';
 
@@ -45,9 +53,38 @@ describe('aspect de la clim', () => {
   });
 });
 
+describe('ce que sait faire l’unité', () => {
+  it('suppose la Mitsubishi quand le serveur ne précise rien', () => {
+    const { device } = makeSnapshot();
+    expect(device.profile).toBeUndefined();
+    expect(profileOf(device)).toBe(MITSUBISHI_PROFILE);
+    expect(MODE_LIST.map((item) => modeSub(item, MITSUBISHI_PROFILE))).toEqual(MODE_LIST.map((item) => item.sub));
+    expect(offeredModes(MITSUBISHI_PROFILE)).toEqual(MODE_LIST);
+    expect(steersAirflow(MITSUBISHI_PROFILE)).toBe(true);
+  });
+
+  it('adapte les modes, leurs plages et les volets à une Daikin', () => {
+    const profile = { ...DAIKIN_PROFILE, modes: ['cool', 'dry', 'fan'] as const };
+    expect(profileOf({ kind: 'daikin', label: 'En ligne', profile })).toBe(profile);
+    expect(offeredModes(profile).map((item) => item.mode)).toEqual(['cool', 'dry', 'fan']);
+    expect(modeSub(modeInfo('cool'), profile)).toBe('Consigne de 18 à 31°');
+    const fixed = { ...profile.airflow, autoV: false, swingV: false, swingH: false };
+    expect(steersAirflow({ ...profile, airflow: fixed })).toBe(false);
+  });
+});
+
 describe('lignes d’état', () => {
   it('signale une commande manuelle quand la régulation ne pilote pas la marche', () => {
     expect(statusText(makeSnapshot())).toBe('Simulateur · commande manuelle');
+  });
+
+  it('distingue une clim encore recherchée d’une clim hors ligne', () => {
+    const snapshot = makeSnapshot();
+    const offline = { ...snapshot, clim: { ...snapshot.clim, online: false } };
+    expect(linkText(offline)).toBe('Hors ligne');
+    const searching = { ...offline, device: { kind: 'auto' as const, label: 'Recherche de la clim' } };
+    expect(linkText(searching)).toBe('Recherche de la clim');
+    expect(statusText(searching)).toBe('Recherche de la clim · commande manuelle');
   });
 
   it('annonce la prévision, puis la pause après un arrêt à la main', () => {
