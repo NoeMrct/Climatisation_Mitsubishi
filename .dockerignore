@@ -1,0 +1,8 @@
+node_modules
+dist
+dist-server
+clim.config.json
+clim.state.json
+donnees
+certs
+.git

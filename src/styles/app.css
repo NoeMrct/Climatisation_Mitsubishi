@@ -1399,3 +1399,31 @@ button.row {
   flex-direction: column;
   gap: 8px;
 }
+
+.login {
+  justify-content: center;
+}
+.login__label {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--t3);
+}
+.login__input {
+  height: 48px;
+  border-radius: 16px;
+  border: 1px solid var(--s3);
+  background: var(--s2);
+  color: var(--t1);
+  font: inherit;
+  font-size: 16px;
+  padding: 0 16px;
+}
+.login__input:focus-visible {
+  outline: 2px solid var(--t1);
+  outline-offset: 2px;
+}
+.login__error {
+  margin: 0;
+  font-size: 14px;
+  color: #ff8a73;
+}

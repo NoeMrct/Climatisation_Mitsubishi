@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PushStatus } from '../domain/push';
 import { makeSnapshot } from '../test/fixtures';
 import type { Snapshot } from './controller';
-import { RemoteController } from './RemoteController';
+import { AccessRequired, RemoteController } from './RemoteController';
 
 const CACHE_KEY = 'clim.remote.snapshot.v2';
 
@@ -228,5 +228,29 @@ describe('notifications push', () => {
     await remote.enablePush();
     lastSource().onmessage?.({ data: JSON.stringify(makeSnapshot({ power: false })) });
     expect(remote.getSnapshot()).toMatchObject({ push: 'on', clim: { settings: { power: false } } });
+  });
+});
+
+describe('accès protégé par mot de passe', () => {
+  const locked = (): Response => new Response('{"error":"connexion requise"}', { status: 401 });
+
+  it('demande la connexion au lieu de retomber sur la clim simulée ou le cache', async () => {
+    storage.set(CACHE_KEY, JSON.stringify(makeSnapshot()));
+    fetchMock.mockResolvedValueOnce(locked());
+    await expect(RemoteController.connect()).rejects.toBeInstanceOf(AccessRequired);
+  });
+
+  it('revient à l’écran de connexion quand la session n’est plus valable', async () => {
+    const onLocked = vi.fn();
+    RemoteController.onLocked = onLocked;
+    const remote = await connected();
+    remote.start();
+    fetchMock.mockResolvedValueOnce(locked());
+    remote.startNow();
+    await vi.waitFor(() => expect(onLocked).toHaveBeenCalledTimes(1));
+
+    fetchMock.mockResolvedValueOnce(locked());
+    lastSource().onerror?.();
+    await vi.waitFor(() => expect(onLocked).toHaveBeenCalledTimes(2));
   });
 });

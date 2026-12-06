@@ -3,6 +3,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { extname, join, normalize, resolve, sep } from 'node:path';
 import { attempt } from '../src/lib/attempt';
 import { REMOTE_ACTIONS, type AppApi, type RemoteAction } from '../src/store/api';
+import type { Gate } from './auth';
 import { readSubscriber, type PushHub } from './push';
 
 const MAX_BODY_LENGTH = 200_000;
@@ -27,6 +28,7 @@ export interface RequestHandlerOptions {
   controller: AppApi;
   staticDir: string;
   push: PushHub;
+  gate?: Gate | null;
 }
 
 interface ActionCall {
@@ -79,7 +81,12 @@ function sendText(response: ServerResponse, status: number, text: string): void 
   response.end(text);
 }
 
-export function createRequestHandler({ controller, staticDir, push }: RequestHandlerOptions): RequestHandler {
+export function createRequestHandler({
+  controller,
+  staticDir,
+  push,
+  gate = null,
+}: RequestHandlerOptions): RequestHandler {
   const root = resolve(staticDir);
   const index = join(root, 'index.html');
   const assets = join(root, 'assets') + sep;
@@ -129,6 +136,8 @@ export function createRequestHandler({ controller, staticDir, push }: RequestHan
 
   const handleApi = async (request: IncomingMessage, response: ServerResponse, path: string): Promise<void> => {
     const route = `${request.method} ${path}`;
+    if (route === 'POST /api/connexion') return gate ? gate.login(request, response) : sendJson(response, 404, {});
+    if (gate && !gate.allows(request)) return sendJson(response, 401, { error: 'connexion requise' });
     if (route === 'GET /api/snapshot') return sendJson(response, 200, controller.getSnapshot());
     if (route === 'GET /api/events') return openStream(request, response);
     if (route === 'POST /api/action') return runAction(request, response);
