@@ -4,6 +4,5 @@
   "port": 8787,
   "meteo": { "latitude": 48.8566, "longitude": 2.3522 },
   "https": null,
-  "contact": "https://github.com/NoeMrct/Climatisation_Mitsubishi",
-  "daikin": null
+  "contact": "https://github.com/NoeMrct/Climatisation_Mitsubishi"
 }

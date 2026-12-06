@@ -1,4 +1,4 @@
-import { FULL_AIRFLOW, type AirflowFeatures, type AutoAim } from './profile';
+import { FULL_AIRFLOW, type AirflowFeatures } from './profile';
 import type { VaneH, VaneStep, VaneV } from './types';
 
 export const STAGE = {
@@ -169,12 +169,6 @@ const COL_NAMES = ['Tout à gauche', 'Gauche', 'Centre', 'Droite', 'Tout à droi
 export const ROW_PHRASES = ['en haut', 'mi-haut', 'au milieu', 'mi-bas', 'en bas'] as const;
 export const COL_PHRASES = ['tout à gauche', 'à gauche', 'au centre', 'à droite', 'tout à droite'] as const;
 
-const AUTO_NAMES: Record<AutoAim, string> = {
-  auto: 'Hauteur auto',
-  comfort: 'Flux confort',
-  floor: 'Flux vers le sol',
-};
-
 const joined = (parts: (string | null)[], fallback: string): string =>
   parts.filter((part): part is string => part !== null).join(' · ') || fallback;
 
@@ -184,7 +178,7 @@ export function aimLabel(v: VaneV, h: VaneH, drag: Point | null = null, airflow 
     return joined([airflow.rows ? ROW_NAMES[cell.row] : null, airflow.cols ? COL_NAMES[cell.col] : null], '');
   }
   let vertical: string | null = null;
-  if (v === 'auto') vertical = AUTO_NAMES[airflow.autoV ?? 'auto'];
+  if (v === 'auto') vertical = airflow.autoV ? 'Hauteur auto' : null;
   else if (v === 'swing') vertical = 'Oscillation verticale';
   else if (airflow.rows) vertical = ROW_NAMES[v];
   let horizontal: string | null = null;

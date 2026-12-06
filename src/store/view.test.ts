@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DAIKIN_PROFILE } from '../device/onecta';
+import { DAIKIN_PROFILE } from '../device/daikin';
 import { MITSUBISHI_PROFILE } from '../domain/profile';
 import { makeController, makeSnapshot } from '../test/fixtures';
 import {
@@ -64,10 +64,10 @@ describe('ce que sait faire l’unité', () => {
 
   it('adapte les modes, leurs plages et les volets à une Daikin', () => {
     const profile = { ...DAIKIN_PROFILE, modes: ['cool', 'dry', 'fan'] as const };
-    expect(profileOf({ kind: 'onecta', label: 'En ligne', profile })).toBe(profile);
+    expect(profileOf({ kind: 'daikin', label: 'En ligne', profile })).toBe(profile);
     expect(offeredModes(profile).map((item) => item.mode)).toEqual(['cool', 'dry', 'fan']);
     expect(modeSub(modeInfo('cool'), profile)).toBe('Consigne de 18 à 31°');
-    const fixed = { ...profile.airflow, autoV: null, swingV: false, swingH: false };
+    const fixed = { ...profile.airflow, autoV: false, swingV: false, swingH: false };
     expect(steersAirflow({ ...profile, airflow: fixed })).toBe(false);
   });
 });

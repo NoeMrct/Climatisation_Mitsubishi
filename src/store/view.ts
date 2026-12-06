@@ -51,7 +51,7 @@ export const offeredModes = (profile: DeviceProfile): readonly ModeInfo[] =>
   MODE_LIST.filter((item) => profile.modes.includes(item.mode));
 
 export const steersAirflow = ({ airflow }: DeviceProfile): boolean =>
-  airflow.autoV !== null || airflow.swingV || airflow.swingH || airflow.split;
+  airflow.autoV || airflow.swingV || airflow.swingH || airflow.split;
 
 export interface ClimLook {
   look: Look;

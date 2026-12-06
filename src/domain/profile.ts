@@ -3,12 +3,10 @@ import type { Mode, SetpointMode } from './types';
 
 export type Brand = 'mitsubishi' | 'daikin';
 
-export type AutoAim = 'auto' | 'comfort' | 'floor';
-
 export interface AirflowFeatures {
   rows: boolean;
   cols: boolean;
-  autoV: AutoAim | null;
+  autoV: boolean;
   swingV: boolean;
   swingH: boolean;
   split: boolean;
@@ -31,7 +29,7 @@ export const ALL_MODES: readonly Mode[] = ['auto', 'cool', 'dry', 'heat', 'fan']
 export const FULL_AIRFLOW: AirflowFeatures = {
   rows: true,
   cols: true,
-  autoV: 'auto',
+  autoV: true,
   swingV: true,
   swingH: true,
   split: true,

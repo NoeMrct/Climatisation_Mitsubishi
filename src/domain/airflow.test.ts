@@ -67,9 +67,9 @@ describe('scène du flux d’air', () => {
   });
 
   it('nomme le flux d’une unité sans positions de volets', () => {
-    const swingOnly = { ...FULL_AIRFLOW, rows: false, cols: false, autoV: 'comfort' as const, split: false };
+    const swingOnly = { ...FULL_AIRFLOW, rows: false, cols: false, autoV: false, split: false };
     expect(aimLabel(3, 2, null, swingOnly)).toBe('Volets fixes');
-    expect(aimLabel('auto', 2, null, swingOnly)).toBe('Flux confort');
+    expect(aimLabel('auto', 2, null, swingOnly)).toBe('Volets fixes');
     expect(aimLabel(1, 'swing', null, swingOnly)).toBe('Balayage horizontal');
     expect(aimLabel('swing', 'swing', null, swingOnly)).toBe('Oscillation verticale · Balayage horizontal');
     const rowsOnly = { ...swingOnly, rows: true };

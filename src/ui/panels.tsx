@@ -11,7 +11,6 @@ import { isPowerful } from '../domain/clim';
 import { aimHint, aimLabel, swingLabel, type GridCell } from '../domain/airflow';
 import { FLOW_PROFILES, flowLevel } from '../domain/flow';
 import { formatTemp } from '../domain/format';
-import type { AutoAim } from '../domain/profile';
 import type { Segment } from '../domain/schedule';
 import type { ClimCommand, FanSpeed } from '../domain/types';
 import { useApp, useController } from '../store/hooks';
@@ -28,12 +27,6 @@ const barRatios = (count: number): number[] =>
   count === MITSUBISHI_BARS.length
     ? MITSUBISHI_BARS
     : Array.from({ length: count }, (_, index) => (count === 1 ? 1 : 0.375 + (0.625 * index) / (count - 1)));
-
-const AUTO_CHIP: Record<AutoAim, { text: string; label: string }> = {
-  auto: { text: 'Auto', label: 'Hauteur automatique' },
-  comfort: { text: 'Confort', label: 'Flux confort, sans air direct' },
-  floor: { text: 'Sol', label: 'Flux vers le sol' },
-};
 
 export function ClimStage({ desktop = false }: { desktop?: boolean }) {
   const { clim, now, device } = useApp();
@@ -260,7 +253,8 @@ export function AimChips() {
     airflow.autoV
       ? {
           icon: 'auto',
-          ...AUTO_CHIP[airflow.autoV],
+          text: 'Auto',
+          label: 'Hauteur automatique',
           pressed: vaneV === 'auto',
           command: { type: 'vanes', v: vaneV === 'auto' ? lastRow : 'auto' },
         }

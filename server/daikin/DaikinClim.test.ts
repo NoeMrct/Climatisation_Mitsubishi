@@ -1,267 +1,188 @@
-import { describe, expect, it, vi } from 'vitest';
-import type { JsonObject, Patch } from '../../src/device/onecta';
-import { memoryStore, type KeyValueStore } from '../../src/store/storage';
-import { daikinDevice, type UnitSpec } from '../../src/test/onecta';
-import { editDevice } from '../test/fakeOnecta';
-import { AuthorizationError } from './auth';
-import { RateLimitError, type OnectaApi, type Quota } from './client';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { memoryStore } from '../../src/store/storage';
+import { startFakeDaikin, type FakeDaikin, type FakeProtocol, type FakeState } from '../test/fakeDaikin';
 import { DaikinClim, type DaikinClimOptions, type DaikinEvent } from './DaikinClim';
 
-const HEATING = '/operationModes/heating';
-const FAST: DaikinClimOptions = { flushMs: 5, holdMs: 0, retryMs: 10, pace: () => 0 };
+const FAST: DaikinClimOptions = { pollMs: 0, settleMs: 0, flushMs: 5, retryMs: 5 };
+const HEATING: Partial<FakeState> = { power: true, mode: 'heat', compressor: 30 };
 
-class FakeCloud implements OnectaApi {
-  connected = true;
-  quota: Quota = { dayLimit: 200, dayRemaining: 180, minuteRemaining: 19 };
-  list: JsonObject[];
-  sent: Patch[] = [];
-  polls = 0;
-  frozen = false;
-  failure: Error | null = null;
+let fake: FakeDaikin | null = null;
 
-  constructor(spec: Partial<UnitSpec> = {}) {
-    this.list = [daikinDevice(spec)];
-  }
+afterEach(async () => {
+  await fake?.close();
+  fake = null;
+});
 
-  devices(): Promise<unknown> {
-    this.polls += 1;
-    if (this.failure) return Promise.reject(this.failure);
-    return Promise.resolve(structuredClone(this.list));
-  }
-
-  patch(_gatewayId: string, _pointId: string, patch: Patch): Promise<void> {
-    if (this.failure) return Promise.reject(this.failure);
-    this.sent.push(patch);
-    if (!this.frozen) this.edit(patch);
-    return Promise.resolve();
-  }
-
-  edit(patch: Patch): void {
-    this.list = editDevice(this.list, 'gw-salon', 'climateControl', patch);
-  }
+async function start(protocol: FakeProtocol, state: Partial<FakeState> = HEATING): Promise<FakeDaikin> {
+  fake = await startFakeDaikin(protocol, state);
+  return fake;
 }
 
-const settle = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
-const pause = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+function connect(unit: FakeDaikin, options: DaikinClimOptions = {}): { clim: DaikinClim; events: DaikinEvent[] } {
+  const events: DaikinEvent[] = [];
+  const clim = new DaikinClim(unit.address, { ...FAST, onEvent: (event) => events.push(event), ...options });
+  return { clim, events };
+}
 
-async function connect(cloud: FakeCloud, options: DaikinClimOptions = {}): Promise<DaikinClim> {
-  const clim = new DaikinClim(cloud, { ...FAST, ...options });
-  clim.tick();
+function ticking(clim: DaikinClim): () => void {
+  const timer = setInterval(() => clim.tick(), 2);
+  return () => clearInterval(timer);
+}
+
+async function online(clim: DaikinClim): Promise<void> {
   await vi.waitFor(() => expect(clim.getState().online).toBe(true));
-  return clim;
 }
 
-async function refresh(clim: DaikinClim, cloud: FakeCloud): Promise<void> {
-  const polls = cloud.polls;
-  clim.tick();
-  await vi.waitFor(() => expect(cloud.polls).toBeGreaterThan(polls));
-  await settle();
-}
-
-const sent = (cloud: FakeCloud, count: number): Promise<void> =>
-  vi.waitFor(() => expect(cloud.sent).toHaveLength(count));
-
-describe('liaison avec une clim Daikin par le cloud', () => {
-  it('attend l’autorisation avant d’appeler Daikin', async () => {
-    const cloud = new FakeCloud();
-    cloud.connected = false;
-    const events: DaikinEvent[] = [];
-    const clim = new DaikinClim(cloud, { ...FAST, onEvent: (event) => events.push(event) });
-    clim.tick();
-    clim.tick();
-    expect(cloud.polls).toBe(0);
-    expect(events).toEqual([{ type: 'unauthorized' }]);
-    expect(clim.getState().online).toBe(false);
-
-    cloud.connected = true;
-    clim.tick();
-    await vi.waitFor(() => expect(clim.getState().online).toBe(true));
-    expect(events.at(-1)).toEqual({ type: 'linked', unit: 'Salon' });
+describe.each(['classic', 'dsiot'] as const)('clim Daikin en local (%s)', (protocol) => {
+  it('relève les réglages, la consigne et les températures de l’unité', async () => {
+    const unit = await start(protocol, { ...HEATING, roomTemp: 18, outdoorTemp: 4 });
+    const { clim, events } = connect(unit);
+    expect(clim.getState()).toMatchObject({ online: false, activity: 'off' });
+    const stop = ticking(clim);
+    await online(clim);
+    stop();
+    const state = clim.getState();
+    expect(state.settings).toMatchObject({ power: true, mode: 'heat', fan: 'auto' });
+    expect(state.settings.setpoints).toMatchObject({ heat: 21, cool: 24, auto: 22 });
+    expect(state).toMatchObject({ roomTemp: 18, outdoorTemp: 4, activity: 'heating', output: 1 });
+    expect(events[0]).toMatchObject({ type: 'linked', address: unit.address, protocol });
+    expect(clim.profile).toMatchObject({ brand: 'daikin', fanSpeeds: 5, airflow: { swingV: true, swingH: false } });
   });
 
-  it('relève l’état de l’unité et ce qu’elle sait faire au premier contact', async () => {
-    const cloud = new FakeCloud();
-    const clim = new DaikinClim(cloud, FAST);
-    expect(clim.profile).toMatchObject({ brand: 'daikin', model: 'Daikin' });
-    clim.tick();
-    await vi.waitFor(() => expect(clim.getState().online).toBe(true));
-    expect(clim.getState()).toMatchObject({
-      settings: { power: false, mode: 'heat', setpoints: { heat: 21, cool: 25, auto: 23 }, fan: 'auto' },
-      roomTemp: 19.5,
-      outdoorTemp: 6,
-      activity: 'off',
-    });
-    expect(clim.profile).toMatchObject({ model: 'FTXM35R2V1B', fanSpeeds: 5 });
-  });
-
-  it('regroupe les ordres rapprochés et n’envoie que ce qui change', async () => {
-    const cloud = new FakeCloud();
-    const clim = await connect(cloud);
+  it('transmet les ordres de l’appli à l’unité', async () => {
+    const unit = await start(protocol);
+    const { clim } = connect(unit);
+    const stop = ticking(clim);
+    await online(clim);
     void clim.send({ type: 'mode', mode: 'cool' });
-    void clim.send({ type: 'setpoint', value: 22 });
-    void clim.send({ type: 'power', on: true });
-    expect(clim.getState()).toMatchObject({ activity: 'cooling', settings: { power: true, mode: 'cool' } });
-
-    await sent(cloud, 3);
-    expect(cloud.sent).toEqual([
-      { characteristic: 'operationMode', value: 'cooling' },
-      { characteristic: 'temperatureControl', path: '/operationModes/cooling/setpoints/roomTemperature', value: 22 },
-      { characteristic: 'onOffMode', value: 'on' },
-    ]);
+    void clim.send({ type: 'setpoint', value: 25 });
+    void clim.send({ type: 'fan', fan: 2 });
+    void clim.send({ type: 'vanes', v: 'swing' });
+    await vi.waitFor(() =>
+      expect(unit.state).toMatchObject({ power: true, mode: 'cool', swingV: true, setpoints: { cool: 25 } }),
+    );
+    expect(unit.state.fans.cool).toBe(2);
+    void clim.send({ type: 'power', on: false });
+    await vi.waitFor(() => expect(unit.state.power).toBe(false));
+    stop();
+    expect(clim.getState().settings).toMatchObject({ power: false, mode: 'cool', fan: 2, vaneV: 'swing' });
   });
 
-  it('n’envoie rien quand un ordre ne change rien pour l’unité', async () => {
-    const cloud = new FakeCloud();
-    const clim = await connect(cloud);
-    await clim.send({ type: 'isave', on: true });
-    await clim.send({ type: 'vanes', v: 1 });
-    await pause(20);
-    await refresh(clim, cloud);
-    expect(cloud.sent).toHaveLength(0);
+  it('reprend un réglage fait à la télécommande', async () => {
+    const unit = await start(protocol);
+    const { clim } = connect(unit);
+    const stop = ticking(clim);
+    await online(clim);
+    unit.state.setpoints.heat = 23;
+    unit.state.swingV = true;
+    await vi.waitFor(() => expect(clim.getState().settings).toMatchObject({ vaneV: 'swing', setpoints: { heat: 23 } }));
+    unit.state.power = false;
+    await vi.waitFor(() => expect(clim.getState().settings.power).toBe(false));
+    stop();
+    expect(unit.state.power).toBe(false);
   });
 
-  it('garde le réglage demandé le temps que le cloud le prenne en compte', async () => {
-    const cloud = new FakeCloud();
-    const clim = await connect(cloud, { holdMs: 300 });
-    cloud.frozen = true;
-    void clim.send({ type: 'power', on: true });
-    await sent(cloud, 1);
-    await refresh(clim, cloud);
-    expect(clim.getState().settings.power).toBe(true);
+  it('reprend l’état réel quand l’unité refuse un ordre', async () => {
+    const unit = await start(protocol);
+    const { clim, events } = connect(unit);
+    const stop = ticking(clim);
+    await online(clim);
+    unit.reject = true;
+    void clim.send({ type: 'setpoint', value: 26 });
+    await vi.waitFor(() => expect(events.some((event) => event.type === 'rejected')).toBe(true));
+    await vi.waitFor(() => expect(clim.getState().settings.setpoints.heat).toBe(21));
+    stop();
+    expect(unit.state.setpoints.heat).toBe(21);
+  });
+});
 
-    await pause(320);
-    await refresh(clim, cloud);
-    expect(clim.getState().settings.power).toBe(false);
+describe('clim Daikin en local', () => {
+  it('n’écrit rien tant que l’appli et l’unité sont d’accord', async () => {
+    const unit = await start('classic');
+    const { clim } = connect(unit);
+    const stop = ticking(clim);
+    await online(clim);
+    const polls = unit.polls;
+    await vi.waitFor(() => expect(unit.polls).toBeGreaterThan(polls + 3));
+    stop();
+    expect(unit.commands).toEqual([]);
   });
 
-  it('adopte un réglage fait ailleurs sans rien renvoyer', async () => {
-    const cloud = new FakeCloud({ power: 'on' });
-    const clim = await connect(cloud);
-    cloud.edit({ characteristic: 'temperatureControl', path: `${HEATING}/setpoints/roomTemperature`, value: 24 });
-    await refresh(clim, cloud);
-    expect(clim.getState().settings.setpoints.heat).toBe(24);
-    await pause(20);
-    clim.tick();
-    expect(cloud.sent).toHaveLength(0);
-  });
-
-  it('rétablit le réglage normal à la fin d’un Powerful imité', async () => {
-    const cloud = new FakeCloud({ power: 'on', powerful: null });
-    const clim = await connect(cloud);
+  it('reproduit Powerful dans les limites de l’unité', async () => {
+    const unit = await start('classic');
+    const { clim } = connect(unit);
+    const stop = ticking(clim);
+    await online(clim);
     void clim.send({ type: 'powerful', on: true });
-    await sent(cloud, 3);
-    expect(cloud.sent[0]).toMatchObject({ characteristic: 'temperatureControl', value: 31 });
-
-    cloud.edit({ characteristic: 'sensoryData', path: '/roomTemperature', value: 22 });
-    await refresh(clim, cloud);
-    clim.tick();
-    await sent(cloud, 5);
-    expect(cloud.sent.slice(3)).toEqual([
-      { characteristic: 'temperatureControl', path: `${HEATING}/setpoints/roomTemperature`, value: 21 },
-      { characteristic: 'fanControl', path: `${HEATING}/fanSpeed/currentMode`, value: 'auto' },
-    ]);
+    await vi.waitFor(() => expect(unit.state.setpoints.heat).toBe(30));
+    stop();
+    expect(unit.state.fans.heat).toBe(5);
+    expect(clim.getState().settings.setpoints.heat).toBe(21);
   });
 
-  it('suspend les appels quand le quota est dépassé, puis envoie ce qui attendait', async () => {
-    const cloud = new FakeCloud();
-    const events: DaikinEvent[] = [];
-    const clim = await connect(cloud, { onEvent: (event) => events.push(event) });
-    cloud.failure = new RateLimitError(150);
-    void clim.send({ type: 'power', on: true });
-    await vi.waitFor(() => expect(events).toContainEqual({ type: 'limited', retryAfterMs: 150 }));
-
-    cloud.failure = null;
-    const polls = cloud.polls;
-    clim.tick();
-    await settle();
-    expect(cloud.polls).toBe(polls);
-    expect(cloud.sent).toHaveLength(0);
-
-    await pause(170);
-    clim.tick();
-    await sent(cloud, 1);
-    expect(cloud.sent[0]).toEqual({ characteristic: 'onOffMode', value: 'on' });
+  it('montre l’unité au repos quand le compresseur ne tourne pas', async () => {
+    const unit = await start('classic', { ...HEATING, compressor: 0, outdoorTemp: null });
+    const { clim } = connect(unit);
+    const stop = ticking(clim);
+    await online(clim);
+    stop();
+    clim.setOutdoorTemp(3.5);
+    expect(clim.getState()).toMatchObject({ activity: 'idle', output: 0, outdoorTemp: 3.5 });
   });
 
-  it('garde les ordres tant que le module Wi-Fi de la clim a perdu le cloud', async () => {
-    const cloud = new FakeCloud();
-    const clim = await connect(cloud);
-    cloud.list = [daikinDevice({ online: false })];
-    await refresh(clim, cloud);
-    expect(clim.getState().online).toBe(false);
-
-    void clim.send({ type: 'power', on: true });
-    await pause(20);
-    await refresh(clim, cloud);
-    expect(cloud.sent).toHaveLength(0);
-    expect(clim.getState().settings.power).toBe(true);
-
-    cloud.list = [daikinDevice()];
-    await refresh(clim, cloud);
-    expect(clim.getState().online).toBe(true);
-    clim.tick();
-    await sent(cloud, 1);
-    expect(cloud.sent[0]).toEqual({ characteristic: 'onOffMode', value: 'on' });
+  it('garde les ordres en attente et les envoie au retour de l’unité', async () => {
+    const unit = await start('classic');
+    const { clim, events } = connect(unit);
+    const stop = ticking(clim);
+    await online(clim);
+    unit.silent = true;
+    await vi.waitFor(() => expect(clim.getState().online).toBe(false));
+    expect(events.at(-1)).toEqual({ type: 'unreachable', address: unit.address });
+    void clim.send({ type: 'setpoint', value: 24 });
+    unit.silent = false;
+    await vi.waitFor(() => expect(unit.state.setpoints.heat).toBe(24), { timeout: 3000 });
+    stop();
+    expect(clim.getState()).toMatchObject({ online: true, settings: { setpoints: { heat: 24 } } });
   });
 
-  it('passe hors ligne après trois échecs, puis revient', async () => {
-    const cloud = new FakeCloud();
-    const clim = await connect(cloud);
-    cloud.failure = new Error('réseau coupé');
-    for (const wait of [0, 15, 25]) {
-      await pause(wait);
-      await refresh(clim, cloud);
-    }
-    expect(clim.getState().online).toBe(false);
-
-    cloud.failure = null;
-    await pause(45);
-    await refresh(clim, cloud);
+  it('retrouve l’unité à sa nouvelle adresse', async () => {
+    const before = await startFakeDaikin('classic', HEATING);
+    const after = await start('classic', HEATING);
+    const rediscover = vi.fn(() => Promise.resolve(after.address));
+    const { clim, events } = connect(before, { rediscover, rediscoverEveryMs: 0 });
+    const stop = ticking(clim);
+    await online(clim);
+    await before.close();
+    await vi.waitFor(() => expect(events).toContainEqual({ type: 'moved', address: after.address }), { timeout: 3000 });
+    expect(rediscover).toHaveBeenCalledWith('A0B1C2D3E4F5');
+    void clim.send({ type: 'setpoint', value: 25 });
+    await vi.waitFor(() => expect(after.state.setpoints.heat).toBe(25), { timeout: 3000 });
+    stop();
     expect(clim.getState().online).toBe(true);
   });
 
-  it('signale une autorisation retirée', async () => {
-    const cloud = new FakeCloud();
-    const events: DaikinEvent[] = [];
-    const clim = await connect(cloud, { onEvent: (event) => events.push(event) });
-    cloud.failure = new AuthorizationError('jeton révoqué');
-    cloud.connected = false;
-    clim.tick();
-    expect(events.at(-1)).toEqual({ type: 'unauthorized' });
+  it('explique qu’un module sans accès local ne peut pas être piloté', async () => {
+    const unit = await start('mute');
+    const { clim, events } = connect(unit);
+    const stop = ticking(clim);
+    await vi.waitFor(() => expect(events).toHaveLength(1));
+    stop();
+    expect(events[0]).toEqual({ type: 'unsupported', address: unit.address, detail: 'micrologiciel 2.6.0' });
     expect(clim.getState().online).toBe(false);
   });
 
-  it('signale une unité introuvable avec la liste de celles du compte', async () => {
-    const cloud = new FakeCloud();
-    const events: DaikinEvent[] = [];
-    const clim = new DaikinClim(cloud, { ...FAST, unit: 'Cuisine', onEvent: (event) => events.push(event) });
-    await refresh(clim, cloud);
-    expect(events).toEqual([{ type: 'missing', units: ['Salon'] }]);
-    expect(clim.getState().online).toBe(false);
-  });
+  it('retrouve ses réglages et le profil de l’unité après un redémarrage', async () => {
+    const unit = await start('classic');
+    const store = memoryStore();
+    const first = connect(unit, { store }).clim;
+    const stop = ticking(first);
+    await online(first);
+    void first.send({ type: 'mode', mode: 'cool' });
+    await vi.waitFor(() => expect(unit.state.mode).toBe('cool'));
+    stop();
 
-  it('reprend ses réglages et ce que sait faire l’unité après un redémarrage', async () => {
-    const store: KeyValueStore = memoryStore();
-    const cloud = new FakeCloud({ power: 'on' });
-    const clim = await connect(cloud, { store });
-    void clim.send({ type: 'setpoint', value: 23 });
-    await sent(cloud, 1);
-
-    const restarted = new DaikinClim(cloud, { ...FAST, store });
-    expect(restarted.getState().settings.setpoints.heat).toBe(23);
-    expect(restarted.profile.model).toBe('FTXM35R2V1B');
-    await refresh(restarted, cloud);
-    expect(cloud.sent).toHaveLength(1);
-  });
-
-  it('prend la météo quand l’unité ne donne pas la température extérieure', async () => {
-    const cloud = new FakeCloud({ outdoor: null });
-    const clim = await connect(cloud);
-    clim.setOutdoorTemp(7.5);
-    expect(clim.getState().outdoorTemp).toBe(7.5);
-
-    const measured = await connect(new FakeCloud());
-    measured.setOutdoorTemp(7.5);
-    expect(measured.getState().outdoorTemp).toBe(6);
+    const restarted = new DaikinClim(unit.address, { ...FAST, store });
+    expect(restarted.getState()).toMatchObject({ online: false, settings: { power: true, mode: 'cool' } });
+    expect(restarted.profile.airflow.swingH).toBe(false);
   });
 });

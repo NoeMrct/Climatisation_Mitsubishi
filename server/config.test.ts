@@ -2,15 +2,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import {
-  DEFAULT_CONFIG,
-  DEFAULT_HTTPS,
-  fileStore,
-  loadConfig,
-  loadTls,
-  missingDaikinKeys,
-  saveClimAddress,
-} from './config';
+import { DEFAULT_CONFIG, DEFAULT_HTTPS, fileStore, loadConfig, loadTls, saveClimAddress } from './config';
 
 let folder: string;
 
@@ -60,25 +52,15 @@ describe('configuration du serveur', () => {
   it('reste sur Mitsubishi tant que la marque n’est pas changée', () => {
     const file = join(folder, 'clim.config.json');
     writeFileSync(file, JSON.stringify({ clim: '10.0.0.7' }));
-    expect(loadConfig(file)).toMatchObject({ marque: 'mitsubishi', daikin: null });
+    expect(loadConfig(file).marque).toBe('mitsubishi');
     writeFileSync(file, JSON.stringify({ marque: 'Toshiba' }));
     expect(loadConfig(file).marque).toBe('mitsubishi');
   });
 
-  it('lit la marque Daikin et nettoie ses identifiants', () => {
+  it('lit la marque Daikin avec l’adresse de l’unité', () => {
     const file = join(folder, 'clim.config.json');
-    const daikin = { client: ' abc ', secret: 'xyz', retour: 'http://192.168.1.20:8787/api/daikin/retour', unite: '' };
-    writeFileSync(file, JSON.stringify({ marque: 'daikin', daikin }));
-    const config = loadConfig(file);
-    expect(config).toMatchObject({ marque: 'daikin', daikin: { ...daikin, client: 'abc', unite: null } });
-    expect(missingDaikinKeys(config.daikin)).toEqual([]);
-  });
-
-  it('liste les identifiants Daikin manquants', () => {
-    expect(missingDaikinKeys(null)).toEqual(['client', 'secret', 'retour']);
-    expect(missingDaikinKeys({ client: 'abc', secret: '', retour: 'http://pc/retour', unite: null })).toEqual([
-      'secret',
-    ]);
+    writeFileSync(file, JSON.stringify({ marque: 'daikin', clim: '192.168.1.37' }));
+    expect(loadConfig(file)).toMatchObject({ marque: 'daikin', clim: '192.168.1.37' });
   });
 
   it('garde un fichier illisible intact et retombe sur les valeurs par défaut', () => {

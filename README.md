@@ -6,8 +6,8 @@ téléphone et le PC, en local : pas de compte cloud, pas de matériel à ajoute
 - **Avec le serveur**, l'appli pilote la vraie unité par son interface Wi-Fi intégrée et partage le même état entre
   tous les appareils du réseau.
 - **Sans serveur**, elle tourne seule dans le navigateur avec une clim simulée : pratique pour développer et tester.
-- **Daikin** : la même appli pilote aussi une Daikin récente, par le cloud officiel Daikin Onecta, et se règle sur ce
-  que l'unité sait faire. Voir [Clim Daikin](#clim-daikin-cloud-onecta).
+- **Daikin** : la même appli pilote aussi une Daikin par son module Wi-Fi, en local elle aussi, et se règle sur ce que
+  l'unité sait faire. Voir [Clim Daikin](#clim-daikin).
 
 ## Aperçu
 
@@ -50,7 +50,8 @@ téléphone et le PC, en local : pas de compte cloud, pas de matériel à ajoute
 
 - Node.js 22 ou plus récent.
 - Pour la vraie clim : une unité dont l'interface Wi-Fi d'origine est connectée au réseau local (appairage WPS).
-- Pour une Daikin : une unité visible dans l'appli Onecta et un compte développeur Daikin, gratuit.
+- Pour une Daikin : un module Wi-Fi qui accepte le pilotage local, relié au même réseau (voir
+  [Modules compatibles](#modules-compatibles)).
 
 ## Démarrage rapide (simulateur)
 
@@ -76,15 +77,14 @@ Au premier lancement, le serveur crée `clim.config.json` à la racine (modèle 
 | Clé       | Rôle                                                                              |
 | --------- | --------------------------------------------------------------------------------- |
 | `marque`  | `mitsubishi` (par défaut) ou `daikin`                                             |
-| `clim`    | Adresse IP de l'unité sur le réseau local (Mitsubishi)                            |
+| `clim`    | Adresse IP de l'unité sur le réseau local                                         |
 | `port`    | Port du serveur (8787 par défaut)                                                 |
 | `meteo`   | Latitude et longitude utilisées pour la température dehors                        |
 | `https`   | Port, certificat et clé d'un accès HTTPS en plus (`null` : éteint), voir plus bas |
 | `contact` | Adresse `https:` ou `mailto:` transmise aux services de push avec chaque envoi    |
-| `daikin`  | Identifiants de l'API Daikin, voir [Clim Daikin](#clim-daikin-cloud-onecta)       |
 
-`node outils/trouver-clim.mjs` cherche l'unité sur le réseau et affiche son adresse. Un bail DHCP fixe évite
-qu'elle change.
+`node outils/trouver-clim.mjs` cherche l'unité sur le réseau et affiche son adresse (`outils/trouver-daikin.mjs`
+pour une Daikin). Un bail DHCP fixe évite qu'elle change.
 
 Le serveur tourne sur une machine qui reste allumée. Il :
 
@@ -146,53 +146,44 @@ Sur l'iPhone :
 
 Le dossier `certs/` est ignoré par git. Un bail DHCP fixe pour le PC évite de refaire le certificat.
 
-## Clim Daikin (cloud Onecta)
+## Clim Daikin
 
-Une Daikin récente, pilotée par l'appli **Onecta**, n'offre pas d'accès local : le serveur passe par l'API cloud
-officielle de Daikin. Elle est gratuite, demande un compte développeur et accepte 200 appels par 24 heures glissantes.
+La même appli pilote une Daikin par son module Wi-Fi, directement sur le réseau local : ni compte Daikin, ni cloud, ni
+port à ouvrir sur la box. Le serveur reconnaît tout seul le protocole du module.
+
+### Modules compatibles
+
+| Module Wi-Fi                                                  | Pilotage local                                         |
+| ------------------------------------------------------------- | ------------------------------------------------------ |
+| BRP069A4x et BRP069B4x (dont la BRP069B45 des Comfora FTXP-M) | Oui, protocole classique, même passés à l'appli Onecta |
+| BRP069C4x et C8x, micrologiciel 2.8.0 ou plus récent          | Oui, protocole dsiot                                   |
+| BRP069C4x et C8x plus anciens                                 | Non : mettre le module à jour dans l'appli Onecta      |
+| Module Faikin (ESP32, branché sur le connecteur de l'unité)   | Oui, protocole classique                               |
+| Wi-Fi intégré à certains modèles récents                      | Non                                                    |
 
 ### Mise en route
 
-1. Vérifier que la clim apparaît dans l'appli Onecta.
-2. Sur [developer.cloud.daikineurope.com](https://developer.cloud.daikineurope.com), se connecter avec le **même compte
-   que l'appli Onecta**, puis créer une application. Comme adresse de redirection (_Redirect URI_), donner
-   `http://<ip-du-pc>:8787/api/daikin/retour`, avec l'adresse du PC du serveur (un bail DHCP fixe évite qu'elle change).
-   Noter le _Client ID_ et le _Client Secret_.
-3. Dans `clim.config.json` :
+1. Relier la clim au Wi-Fi avec l'appli Daikin, si ce n'est pas déjà fait, puis brancher le PC du serveur sur le même
+   réseau.
+2. `node outils/trouver-daikin.mjs` cherche la clim, dit si le pilotage local fonctionne et donne l'adresse à reporter.
+3. Dans `clim.config.json` : `"marque": "daikin"` et `"clim": "<adresse de la clim>"`.
+4. Lancer `npm run demarrer`. La console confirme la liaison, par exemple
+   `Clim Daikin reliée à 192.168.1.37 (protocole classique, module 1.14.88).`
 
-   ```json
-   "marque": "daikin",
-   "daikin": {
-     "client": "Client ID",
-     "secret": "Client Secret",
-     "retour": "http://192.168.1.20:8787/api/daikin/retour",
-     "unite": null
-   }
-   ```
-
-   `unite` ne sert que s'il y a plusieurs unités sur le compte : nom affiché dans Onecta, ou identifiant.
-
-4. Lancer `npm run demarrer`, puis ouvrir `http://localhost:8787/api/daikin/connexion` sur le PC du serveur. Se
-   connecter chez Daikin et accepter : une page « Clim Daikin reliée » confirme la liaison. C'est à faire une seule
-   fois, le serveur renouvelle ensuite ses jetons tout seul.
-
-La console du serveur indique l'unité reliée, une autorisation à refaire ou un quota atteint. Avec un accès
-[Tailscale](#accès-depuis-lextérieur-tailscale), l'adresse de redirection peut aussi être
-`https://<pc>.<tailnet>.ts.net/api/daikin/retour`, pour autoriser depuis n'importe où.
+Si l'adresse de la clim change, le serveur la retrouve (diffusion UDP sur le port 30050, puis balayage du réseau) et met
+`clim.config.json` à jour. Un bail DHCP fixe reste préférable.
 
 ### Fonctionnement
 
-- Les ordres partent environ 2 secondes après le dernier geste, regroupés : seuls les réglages qui changent sont
-  envoyés, à raison d'un appel par réglage.
-- L'état est relevé toutes les 9 minutes environ, pour garder 40 appels par jour aux ordres. Le rythme ralentit quand
-  les ordres entament cette réserve. Un relevé de confirmation suit chaque ordre, une minute plus tard.
-- Un réglage fait à la télécommande ou dans Onecta apparaît dans l'appli au relevé suivant.
-- L'appli se règle sur ce que l'unité annonce : modes, 3 à 5 vitesses, mode silencieux, plages de consigne et volets.
-  Selon le modèle, le flux se règle par oscillation, par flux confort ou par positions fixes (glisser en hauteur).
-- Powerful utilise celui de l'unité quand elle le propose. Econo Cool, i-save et le mode nuit sont reproduits par
-  l'appli, comme sur la Mitsubishi.
-- La température extérieure vient de l'unité, à défaut de la météo.
-- Une unité dont le module Wi-Fi a perdu le cloud passe hors ligne ; les ordres attendent son retour.
+- Les ordres partent 0,3 seconde après le dernier geste, regroupés en une seule requête.
+- L'état est relevé toutes les 10 secondes : un réglage fait à la télécommande ou dans Onecta apparaît dans l'appli.
+- Un ordre refusé par l'unité est signalé dans la console, et l'appli reprend les réglages de l'unité.
+- L'appli se règle sur ce que le module annonce : vitesses de ventilation, mode silencieux, oscillation verticale et
+  horizontale, consigne minimale en chauffage.
+- Powerful, Econo Cool, i-save et le mode nuit sont reproduits par l'appli, comme sur la Mitsubishi.
+- La température extérieure vient de l'unité, à défaut de la météo. Compresseur à l'arrêt, l'appli affiche
+  « Consigne atteinte ».
+- L'appli Onecta continue de fonctionner à côté.
 
 ## Accès depuis l'extérieur (Tailscale)
 
@@ -243,7 +234,9 @@ src/
     ClimDevice.ts     Interface que toute liaison respecte
     SimulatedClim.ts  Clim simulée
     mitsubishi.ts     Lecture et écriture des trames de l'unité
-    onecta.ts         Daikin : lecture de l'état Onecta, ordres à envoyer, réglages faits ailleurs
+    daikin.ts         Daikin : réglages à envoyer, écarts avec l'unité, réglages faits ailleurs
+    daikinClassic.ts  Daikin : protocole classique (/aircon/…)
+    daikinDsiot.ts    Daikin : protocole dsiot (micrologiciel 2.8.0 et plus récent)
     clock.ts          Horloge réelle ou accélérée
   store/       État de l'appli
     controller.ts        AppController : programme, régulation, prévision, annonce des notifications
@@ -266,14 +259,12 @@ server/
   webPush.ts    Protocole Web Push : chiffrement du message et identification VAPID
   config.ts     Configuration, certificat HTTPS et état enregistrés sur disque
   weather.ts    Température extérieure
-  daikin/       Liaison Daikin par le cloud Onecta
-    auth.ts         Autorisation OAuth et jetons
-    client.ts       API Onecta, quota et erreurs
-    pace.ts         Rythme des relevés selon le quota
+  daikin/       Liaison locale avec une Daikin
+    adapter.ts      Requêtes au module et reconnaissance de son protocole
     DaikinClim.ts   Relevés, ordres groupés, réglages faits ailleurs
-    routes.ts       Pages d'autorisation
-    setup.ts        Assemblage et messages de la console
-outils/        Recherche de l'unité sur le réseau
+    udp.ts          Recherche des unités sur le réseau
+    messages.ts     Messages de la console
+outils/        Recherche de l'unité sur le réseau, Mitsubishi ou Daikin
 ```
 
 L'interface lit un instantané de l'état (`useApp()`) et appelle les actions du contrôleur (`useController()`).
@@ -290,8 +281,6 @@ au simulateur ou au serveur.
 | `GET /api/push/key`             | Clé publique VAPID du serveur                                                          |
 | `POST /api/push/subscription`   | Abonne un appareil : `{ "endpoint": "...", "keys": {...}, "device": "phone" }`         |
 | `DELETE /api/push/subscription` | Désabonne un appareil : `{ "endpoint": "..." }`                                        |
-| `GET /api/daikin/connexion`     | Daikin : ouvre la page d'autorisation de Daikin                                        |
-| `GET /api/daikin/retour`        | Daikin : adresse de redirection, termine l'autorisation                                |
 
 ## Régulation et prévision
 
@@ -327,6 +316,12 @@ L'interface Wi-Fi d'origine répond sur `http://<ip>/smart` à des requêtes XML
 protocole est repris du projet libre [pymitsubishi](https://github.com/pymitsubishi/pymitsubishi) ; les trames
 produites par `src/device/mitsubishi.ts` sont vérifiées contre les siennes dans les tests.
 
+Une Daikin répond selon son module : par des requêtes `GET` sur `http://<ip>/aircon/…`, avec des réponses
+`clé=valeur` (protocole classique des BRP069 et de Faikin), ou en JSON sur `POST http://<ip>/dsiot/multireq` (modules
+à micrologiciel 2.8.0 ou plus récent). Les deux protocoles sont décrits par le projet libre
+[pydaikin](https://github.com/fredrike/pydaikin), qu'utilise Home Assistant. `src/device/daikinClassic.ts` et
+`src/device/daikinDsiot.ts` les écrivent à nouveau ; les tests les vérifient face à un faux module Wi-Fi.
+
 Les notifications suivent le standard Web Push, écrit avec le seul module `crypto` de Node : message chiffré en
 `aes128gcm` (RFC 8291) et serveur identifié par un jeton VAPID (RFC 8292). Les tests relisent l'exemple de la
 RFC 8291. La paire de clés VAPID est créée au premier lancement et conservée, avec les abonnés, dans
@@ -334,8 +329,9 @@ RFC 8291. La paire de clés VAPID est créée au premier lancement et conservée
 
 ## Qualité
 
-- Tests unitaires avec Vitest : règles métier, codec des trames, chiffrement, liaison locale face à une fausse
-  unité, API HTTP, contrôleurs, notifications push face à un faux service de push.
+- Tests unitaires avec Vitest : règles métier, codec des trames, chiffrement, liaisons locales face à une fausse
+  unité Mitsubishi et à un faux module Daikin, API HTTP, contrôleurs, notifications push face à un faux service de
+  push.
 - oxlint, TypeScript strict et Prettier.
 - Intégration continue GitHub Actions : mise en forme, lint, types, tests et construction à chaque envoi.
 
@@ -350,13 +346,10 @@ RFC 8291. La paire de clés VAPID est créée au premier lancement et conservée
   PC du serveur et l'appareil doivent tous deux avoir accès à Internet.
 - Hors du réseau local, les boutons d'une notification ne joignent pas le serveur : une notification le signale.
   Avec Tailscale actif sur le téléphone, ils fonctionnent partout.
-- Daikin : l'appli voit un réglage fait ailleurs avec jusqu'à une dizaine de minutes de retard, et la régulation suit
-  la température au même rythme.
-- Daikin : les 200 appels par jour valent pour le compte Daikin, partagés avec toute autre intégration branchée dessus.
 - Daikin : consigne au degré près ; une consigne au demi-degré réglée ailleurs s'affiche arrondie.
-- Daikin : les jetons d'accès (`clim.state.json`) et le secret (`clim.config.json`) restent sur le PC, hors de git.
+- Daikin : seule l'oscillation se règle depuis l'appli, les volets ne prennent pas de position fixe.
 
 ## Avertissement
 
-Projet personnel, sans lien avec Mitsubishi Electric ni Daikin. Le protocole local Mitsubishi n'est pas documenté par
-le constructeur : à utiliser en connaissance de cause. L'API Onecta est celle que Daikin publie pour les développeurs.
+Projet personnel, sans lien avec Mitsubishi Electric ni Daikin. Les protocoles locaux ne sont pas documentés par les
+constructeurs : à utiliser en connaissance de cause.

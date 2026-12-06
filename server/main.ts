@@ -11,9 +11,10 @@ import { attempt, attemptAsync } from '../src/lib/attempt';
 import { AppController } from '../src/store/controller';
 import { loadState, type PersistedState } from '../src/store/storage';
 import { createRequestHandler } from './api';
-import { fileStore, loadConfig, loadTls, missingDaikinKeys, saveClimAddress, type HttpsConfig } from './config';
-import { RETURN_PATH, withDaikinRoutes } from './daikin/routes';
-import { describeEvent, setupDaikin } from './daikin/setup';
+import { fileStore, loadConfig, loadTls, saveClimAddress, type HttpsConfig } from './config';
+import { DaikinClim } from './daikin/DaikinClim';
+import { describeEvent } from './daikin/messages';
+import { findDaikin } from './daikin/udp';
 import { findUnit, subnetCandidates } from './discovery';
 import { LocalClim } from './LocalClim';
 import { PushHub } from './push';
@@ -41,31 +42,24 @@ const lanAddresses = (scheme: 'http' | 'https', port: number): string =>
 const configFile = join(ROOT, 'clim.config.json');
 const config = loadConfig(configFile);
 const store = fileStore(join(ROOT, 'clim.state.json'));
-
-const missingDaikin = config.marque === 'daikin' ? missingDaikinKeys(config.daikin) : [];
-if (missingDaikin.length > 0) {
-  const here = lanAddresses('http', config.port).split(' ou ')[0] || `http://<ip-du-pc>:${config.port}`;
-  console.error(`Clé « daikin » incomplète dans clim.config.json, il manque : ${missingDaikin.join(', ')}.`);
-  console.error(`Adresse de retour à déclarer chez Daikin, par exemple : ${here}${RETURN_PATH}`);
-  process.exit(1);
-}
-
-const daikin =
-  config.marque === 'daikin' && config.daikin
-    ? setupDaikin(config.daikin, store, (event) => {
-        console.log(describeEvent(event, config.port, config.daikin?.unite ?? null));
-      })
-    : null;
 const device =
-  daikin?.device ??
-  new LocalClim(config.clim, {
-    store,
-    rediscover: () => findUnit(subnetCandidates()),
-    onAddressChange: (address) => {
-      attempt(() => saveClimAddress(configFile, address));
-      console.log(`Clim retrouvée à une nouvelle adresse : ${address}.`);
-    },
-  });
+  config.marque === 'daikin'
+    ? new DaikinClim(config.clim, {
+        store,
+        rediscover: (mac) => findDaikin(mac),
+        onEvent: (event) => {
+          if (event.type === 'moved') attempt(() => saveClimAddress(configFile, event.address));
+          console.log(describeEvent(event));
+        },
+      })
+    : new LocalClim(config.clim, {
+        store,
+        rediscover: () => findUnit(subnetCandidates()),
+        onAddressChange: (address) => {
+          attempt(() => saveClimAddress(configFile, address));
+          console.log(`Clim retrouvée à une nouvelle adresse : ${address}.`);
+        },
+      });
 const push = new PushHub({
   store,
   contact: config.contact,
@@ -90,15 +84,10 @@ const refreshWeather = async (): Promise<void> => {
 void refreshWeather();
 setInterval(() => void refreshWeather(), WEATHER_EVERY_MS);
 
-const app = createRequestHandler({ controller, staticDir: join(ROOT, 'dist'), push });
-const handler = daikin ? withDaikinRoutes(app, daikin.auth) : app;
+const handler = createRequestHandler({ controller, staticDir: join(ROOT, 'dist'), push });
 
 createServer(handler).listen(config.port, () => {
-  console.log(
-    daikin
-      ? 'Clim : serveur prêt, clim Daikin pilotée par le cloud Onecta.'
-      : `Clim : serveur prêt, clim attendue à ${config.clim}.`,
-  );
+  console.log(`Clim : serveur prêt, clim ${config.marque === 'daikin' ? 'Daikin ' : ''}attendue à ${config.clim}.`);
   console.log(`Sur ce PC : http://localhost:${config.port}`);
   console.log(`Sur le téléphone (même Wi-Fi) : ${lanAddresses('http', config.port)}`);
 });
