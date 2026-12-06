@@ -11,10 +11,13 @@ import { attempt, attemptAsync } from '../src/lib/attempt';
 import { AppController } from '../src/store/controller';
 import { loadState, type PersistedState } from '../src/store/storage';
 import { createRequestHandler } from './api';
-import { fileStore, loadConfig, loadTls, saveClimAddress, type HttpsConfig } from './config';
+import type { Brand } from '../src/domain/profile';
+import { AutoClim } from './AutoClim';
+import { DEFAULT_CONFIG, fileStore, loadConfig, loadTls, saveClim, saveClimAddress, type HttpsConfig } from './config';
 import { DaikinClim } from './daikin/DaikinClim';
 import { describeEvent } from './daikin/messages';
 import { findDaikin } from './daikin/udp';
+import { detectClim } from './detect';
 import { findUnit, subnetCandidates } from './discovery';
 import { LocalClim } from './LocalClim';
 import { PushHub } from './push';
@@ -42,9 +45,11 @@ const lanAddresses = (scheme: 'http' | 'https', port: number): string =>
 const configFile = join(ROOT, 'clim.config.json');
 const config = loadConfig(configFile);
 const store = fileStore(join(ROOT, 'clim.state.json'));
-const device =
-  config.marque === 'daikin'
-    ? new DaikinClim(config.clim, {
+const BRAND_NAMES: Record<Brand, string> = { mitsubishi: 'Mitsubishi', daikin: 'Daikin' };
+
+const connect = (marque: Brand, address: string): DaikinClim | LocalClim =>
+  marque === 'daikin'
+    ? new DaikinClim(address, {
         store,
         rediscover: (mac) => findDaikin(mac),
         onEvent: (event) => {
@@ -52,14 +57,30 @@ const device =
           console.log(describeEvent(event));
         },
       })
-    : new LocalClim(config.clim, {
+    : new LocalClim(address, {
         store,
         rediscover: () => findUnit(subnetCandidates()),
-        onAddressChange: (address) => {
-          attempt(() => saveClimAddress(configFile, address));
-          console.log(`Clim retrouvée à une nouvelle adresse : ${address}.`);
+        onAddressChange: (found) => {
+          attempt(() => saveClimAddress(configFile, found));
+          console.log(`Clim retrouvée à une nouvelle adresse : ${found}.`);
         },
       });
+
+const device =
+  config.marque === 'auto'
+    ? new AutoClim({
+        detect: () => detectClim({ hint: config.clim === DEFAULT_CONFIG.clim ? null : config.clim }),
+        create: ({ marque, address }) => connect(marque, address),
+        onFound: ({ marque, address }) => {
+          attempt(() => saveClim(configFile, marque, address));
+          console.log(`Clim ${BRAND_NAMES[marque]} trouvée à ${address}, retenue dans clim.config.json.`);
+        },
+        onMissing: (attempts) => {
+          if (attempts === 1)
+            console.log('Aucune clim trouvée sur le réseau pour l’instant : nouvelle recherche chaque minute.');
+        },
+      })
+    : connect(config.marque, config.clim);
 const push = new PushHub({
   store,
   contact: config.contact,
@@ -87,7 +108,9 @@ setInterval(() => void refreshWeather(), WEATHER_EVERY_MS);
 const handler = createRequestHandler({ controller, staticDir: join(ROOT, 'dist'), push });
 
 createServer(handler).listen(config.port, () => {
-  console.log(`Clim : serveur prêt, clim ${config.marque === 'daikin' ? 'Daikin ' : ''}attendue à ${config.clim}.`);
+  if (config.marque === 'auto') console.log('Clim : serveur prêt, recherche de la clim sur le réseau local.');
+  else
+    console.log(`Clim : serveur prêt, clim ${config.marque === 'daikin' ? 'Daikin ' : ''}attendue à ${config.clim}.`);
   console.log(`Sur ce PC : http://localhost:${config.port}`);
   console.log(`Sur le téléphone (même Wi-Fi) : ${lanAddresses('http', config.port)}`);
 });

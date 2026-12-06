@@ -1,7 +1,7 @@
 import type { DeviceProfile } from '../domain/profile';
 import type { ClimCommand, ClimState } from '../domain/types';
 
-export type DeviceKind = 'simulator' | 'local' | 'melcloud' | 'cn105' | 'daikin';
+export type DeviceKind = 'simulator' | 'local' | 'melcloud' | 'cn105' | 'daikin' | 'auto';
 
 export interface ClimDevice {
   readonly kind: DeviceKind;

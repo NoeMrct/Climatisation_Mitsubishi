@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import { ROOM_NAME } from '../domain/capabilities';
 import { DAYS, dayIndexOf, daySegments } from '../domain/schedule';
 import { useApp } from '../store/hooks';
-import { profileOf, programText, regulationLine, steersAirflow } from '../store/view';
+import { linkText, profileOf, programText, regulationLine, steersAirflow } from '../store/view';
 import { LinkRow, StatusLine } from '../ui/controls';
 import { Icon } from '../ui/icons';
 import { AimChips, AimText, ClimStage, DayBar, FanControls, ModeList, OptionList, TempBlock } from '../ui/panels';
@@ -43,7 +43,10 @@ export function Desktop() {
         <header className="desk__head">
           <div className="desk__title">
             <h1 className="title">{ROOM_NAME}</h1>
-            <StatusLine text={`${clim.online ? device.label : 'Hors ligne'} · ${profile.model}`} online={clim.online} />
+            <StatusLine
+              text={device.kind === 'auto' ? linkText(snapshot) : `${linkText(snapshot)} · ${profile.model}`}
+              online={clim.online}
+            />
           </div>
           <a className="desk__next" href={LINKS.programme}>
             <Icon name="clock" size={15} strokeWidth={1.8} />

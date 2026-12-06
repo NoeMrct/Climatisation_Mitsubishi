@@ -8,6 +8,7 @@ import {
   climLook,
   fanLabel,
   forecastDetail,
+  linkText,
   modeInfo,
   modeSub,
   offeredModes,
@@ -75,6 +76,15 @@ describe('ce que sait faire l’unité', () => {
 describe('lignes d’état', () => {
   it('signale une commande manuelle quand la régulation ne pilote pas la marche', () => {
     expect(statusText(makeSnapshot())).toBe('Simulateur · commande manuelle');
+  });
+
+  it('distingue une clim encore recherchée d’une clim hors ligne', () => {
+    const snapshot = makeSnapshot();
+    const offline = { ...snapshot, clim: { ...snapshot.clim, online: false } };
+    expect(linkText(offline)).toBe('Hors ligne');
+    const searching = { ...offline, device: { kind: 'auto' as const, label: 'Recherche de la clim' } };
+    expect(linkText(searching)).toBe('Recherche de la clim');
+    expect(statusText(searching)).toBe('Recherche de la clim · commande manuelle');
   });
 
   it('annonce la prévision, puis la pause après un arrêt à la main', () => {

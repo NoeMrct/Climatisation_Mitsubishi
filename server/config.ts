@@ -11,8 +11,10 @@ export interface HttpsConfig {
   key: string;
 }
 
+export type BrandChoice = Brand | 'auto';
+
 export interface Config {
-  marque: Brand;
+  marque: BrandChoice;
   clim: string;
   port: number;
   meteo: Coordinates;
@@ -28,13 +30,15 @@ export interface Tls {
 export const DEFAULT_HTTPS: HttpsConfig = { port: 8443, cert: 'certs/clim.pem', key: 'certs/clim-key.pem' };
 
 export const DEFAULT_CONFIG: Config = {
-  marque: 'mitsubishi',
+  marque: 'auto',
   clim: '192.168.1.50',
   port: 8787,
   meteo: { latitude: 48.8566, longitude: 2.3522 },
   https: null,
   contact: 'https://github.com/NoeMrct/Climatisation_Mitsubishi',
 };
+
+const BRANDS: readonly BrandChoice[] = ['mitsubishi', 'daikin', 'auto'];
 
 const readJson = <T>(file: string): T | null => attempt(() => JSON.parse(readFileSync(file, 'utf8')) as T) ?? null;
 
@@ -47,10 +51,15 @@ export function loadConfig(file: string): Config {
   return {
     ...DEFAULT_CONFIG,
     ...saved,
-    marque: saved?.marque === 'daikin' ? 'daikin' : 'mitsubishi',
+    marque: BRANDS.find((brand) => brand === saved?.marque) ?? DEFAULT_CONFIG.marque,
     meteo: { ...DEFAULT_CONFIG.meteo, ...saved?.meteo },
     https: saved?.https ? { ...DEFAULT_HTTPS, ...saved.https } : null,
   };
+}
+
+export function saveClim(file: string, marque: Brand, address: string): void {
+  const saved = readJson<Record<string, unknown>>(file) ?? {};
+  writeFileSync(file, `${JSON.stringify({ ...saved, marque, clim: address }, null, 2)}\n`);
 }
 
 export function saveClimAddress(file: string, address: string): void {

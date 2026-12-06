@@ -161,8 +161,13 @@ function situation(snapshot: Snapshot): string | null {
   return null;
 }
 
+export function linkText({ clim, device }: Snapshot): string {
+  if (clim.online) return device.label;
+  return device.kind === 'auto' ? 'Recherche de la clim' : 'Hors ligne';
+}
+
 export function statusText(snapshot: Snapshot): string {
-  const link = snapshot.clim.online ? snapshot.device.label : 'Hors ligne';
+  const link = linkText(snapshot);
   const detail = situation(snapshot);
   return detail ? `${link} · ${detail}` : link;
 }

@@ -76,15 +76,21 @@ Au premier lancement, le serveur crée `clim.config.json` à la racine (modèle 
 
 | Clé       | Rôle                                                                              |
 | --------- | --------------------------------------------------------------------------------- |
-| `marque`  | `mitsubishi` (par défaut) ou `daikin`                                             |
+| `marque`  | `auto` (par défaut) : le serveur trouve la clim ; ou `mitsubishi`, `daikin`       |
 | `clim`    | Adresse IP de l'unité sur le réseau local                                         |
 | `port`    | Port du serveur (8787 par défaut)                                                 |
 | `meteo`   | Latitude et longitude utilisées pour la température dehors                        |
 | `https`   | Port, certificat et clé d'un accès HTTPS en plus (`null` : éteint), voir plus bas |
 | `contact` | Adresse `https:` ou `mailto:` transmise aux services de push avec chaque envoi    |
 
-`node outils/trouver-clim.mjs` cherche l'unité sur le réseau et affiche son adresse (`outils/trouver-daikin.mjs`
-pour une Daikin). Un bail DHCP fixe évite qu'elle change.
+Avec `"marque": "auto"`, le serveur cherche la clim au démarrage : d'abord à l'adresse `clim`, puis par la diffusion
+des modules Daikin, enfin en balayant le réseau. Il note ensuite sa marque et son adresse dans `clim.config.json`, et
+s'y tient aux lancements suivants. Tant que rien n'est trouvé, l'appli affiche « Recherche de la clim » et le serveur
+réessaie chaque minute. Une installation existante, sans clé `marque`, est reconnue de la même façon au premier
+lancement.
+
+Pour un diagnostic, `node outils/trouver-clim.mjs` (Mitsubishi) et `node outils/trouver-daikin.mjs` cherchent l'unité
+et affichent son adresse. Un bail DHCP fixe évite qu'elle change.
 
 Le serveur tourne sur une machine qui reste allumée. Il :
 
@@ -165,10 +171,10 @@ port à ouvrir sur la box. Le serveur reconnaît tout seul le protocole du modul
 
 1. Relier la clim au Wi-Fi avec l'appli Daikin, si ce n'est pas déjà fait, puis brancher le PC du serveur sur le même
    réseau.
-2. `node outils/trouver-daikin.mjs` cherche la clim, dit si le pilotage local fonctionne et donne l'adresse à reporter.
-3. Dans `clim.config.json` : `"marque": "daikin"` et `"clim": "<adresse de la clim>"`.
-4. Lancer `npm run demarrer`. La console confirme la liaison, par exemple
+2. Lancer `npm run demarrer`. Le serveur trouve la clim tout seul et la console confirme, par exemple :
+   `Clim Daikin trouvée à 192.168.1.37, retenue dans clim.config.json.` puis
    `Clim Daikin reliée à 192.168.1.37 (protocole classique, module 1.14.88).`
+3. Si rien n'est trouvé, `node outils/trouver-daikin.mjs` dit si le module accepte le pilotage local.
 
 Si l'adresse de la clim change, le serveur la retrouve (diffusion UDP sur le port 30050, puis balayage du réseau) et met
 `clim.config.json` à jour. Un bail DHCP fixe reste préférable.
@@ -255,6 +261,8 @@ server/
   api.ts        API JSON, flux d'événements (SSE) et fichiers de l'appli
   LocalClim.ts  Liaison locale avec l'unité
   smart.ts      Échange chiffré avec l'interface Wi-Fi
+  detect.ts     Recherche de la clim et de sa marque sur le réseau
+  AutoClim.ts   Clim en attente de détection, puis relais vers sa liaison
   push.ts       Abonnés aux notifications et envoi à chacun
   webPush.ts    Protocole Web Push : chiffrement du message et identification VAPID
   config.ts     Configuration, certificat HTTPS et état enregistrés sur disque
