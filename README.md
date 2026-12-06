@@ -236,8 +236,11 @@ WireGuard fait le pont : le VPS s'y connecte comme un appareil de la maison, san
 
 3. Copier le dépôt sur le VPS, créer `donnees/clim.config.json` avec la marque, l'adresse de la clim et le mot de
    passe, puis `docker compose up -d --build`. Le dossier `donnees` garde configuration et réglages.
-4. Mettre devant le serveur, qui n'écoute que sur `127.0.0.1:8787`, un proxy HTTPS. Pour `/api/events`, couper la
-   mise en tampon (`proxy_buffering off` avec nginx), et transmettre `X-Forwarded-For` et `X-Forwarded-Proto`.
+4. Mettre devant le serveur, qui n'écoute que sur `127.0.0.1:8787` et le réseau Docker, un proxy HTTPS (Nginx Proxy
+   Manager, Caddy…) qui transmet `X-Forwarded-For` et `X-Forwarded-Proto`. Avec `CLIM_PROXY=1`, déjà dans
+   `compose.yaml`, l'adresse du client est lue dans `X-Forwarded-For` quand la requête vient d'une adresse privée :
+   les erreurs de mot de passe sont comptées par client, pas pour le proxy. Le flux `/api/events` demande lui-même
+   à nginx de ne pas le garder en tampon et envoie un battement toutes les 25 secondes pour rester ouvert.
 
 La recherche automatique de la clim ne traverse pas le tunnel : l'adresse notée dans `clim.config.json` est essayée en
 premier, d'où l'adresse réservée. Ne faire tourner qu'un serveur à la fois pour une même clim.

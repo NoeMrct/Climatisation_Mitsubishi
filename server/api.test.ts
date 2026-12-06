@@ -28,10 +28,10 @@ let push: PushHub;
 
 const pushed = vi.fn<(request: PushRequest) => Promise<number>>(() => Promise.resolve(201));
 
-async function serve(staticDir: string): Promise<void> {
+async function serve(staticDir: string, heartbeatMs?: number): Promise<void> {
   app = makeController();
   push = new PushHub({ store: memoryStore(), contact: 'https://exemple.fr/clim', send: pushed });
-  server = createServer(createRequestHandler({ controller: app.controller, staticDir, push }));
+  server = createServer(createRequestHandler({ controller: app.controller, staticDir, push, heartbeatMs }));
   await new Promise<void>((resolve) => {
     server.listen(0, '127.0.0.1', resolve);
   });
@@ -158,6 +158,24 @@ describe('API du serveur', () => {
     app.controller.command({ type: 'power', on: false });
     expect((await next()).clim.settings.power).toBe(false);
     await response.body?.cancel().catch(() => undefined);
+  });
+
+  it('garde le flux ouvert et sans tampon derrière un proxy', async () => {
+    await stop();
+    await serve(join(folder, 'dist'), 20);
+    const response = await fetch(`${origin}/api/events`);
+    expect(response.headers.get('x-accel-buffering')).toBe('no');
+    const reader = response.body?.getReader();
+    if (!reader) throw new Error('flux absent');
+    const decoder = new TextDecoder();
+    let text = '';
+    while (!text.includes('\n\n: ping\n\n')) {
+      const { value, done } = await reader.read();
+      if (done) throw new Error('flux fermé');
+      text += decoder.decode(value, { stream: true });
+    }
+    expect(text.startsWith('data: ')).toBe(true);
+    await reader.cancel().catch(() => undefined);
   });
 });
 

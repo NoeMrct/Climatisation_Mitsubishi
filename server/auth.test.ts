@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { memoryStore } from '../src/store/storage';
 import { makeController } from '../src/test/fixtures';
 import { createRequestHandler } from './api';
-import { Gate, accessSecret, hashPassword, isPasswordHash, verifyPassword } from './auth';
+import { Gate, accessSecret, hashPassword, isPasswordHash, isPrivateAddress, verifyPassword } from './auth';
 import { PushHub } from './push';
 
 const PASSWORD = 'clim-du-salon-42';
@@ -60,6 +60,13 @@ describe('mot de passe', () => {
       false,
       false,
     ]);
+  });
+
+  it('reconnaît les adresses privées où peut se trouver un proxy', () => {
+    const privees = ['172.18.0.5', '10.0.0.2', '192.168.1.20', '::ffff:192.168.1.20', '127.0.0.1', '::1', 'fd00::5'];
+    const publiques = ['203.0.113.9', '172.32.0.1', '192.169.0.1', '8.8.8.8', '2001:db8::1', 'inconnu', ''];
+    expect(privees.map((address) => isPrivateAddress(address))).toEqual(privees.map(() => true));
+    expect(publiques.map((address) => isPrivateAddress(address))).toEqual(publiques.map(() => false));
   });
 
   it('crée une seule fois le secret qui signe les sessions', () => {
@@ -137,6 +144,24 @@ describe('accès protégé', () => {
     expect((await connect(PASSWORD, { 'X-Forwarded-For': '203.0.113.9' })).status).toBe(200);
     clock += 15 * 60_000 + 1;
     expect((await connect(PASSWORD)).status).toBe(200);
+  });
+
+  it('compte les erreurs du client vu par le proxy, même s’il invente une adresse', async () => {
+    await serve(gateFor());
+    const via = (chain: string): Record<string, string> => ({ 'X-Forwarded-For': chain });
+    for (let attempt = 0; attempt < 5; attempt += 1)
+      expect((await connect('mauvais', via(`198.51.100.${attempt}, 203.0.113.50`))).status).toBe(401);
+    expect((await connect(PASSWORD, via('198.51.100.99, 203.0.113.50'))).status).toBe(429);
+    expect((await connect(PASSWORD, via('203.0.113.51'))).status).toBe(200);
+  });
+
+  it('ignore X-Forwarded-For quand la requête ne vient pas d’un proxy de confiance', async () => {
+    await serve(
+      new Gate({ hash: HASH, secret: 'secret-de-test', now: () => clock, failureDelayMs: 0, trustProxy: () => false }),
+    );
+    for (let attempt = 0; attempt < 5; attempt += 1)
+      expect((await connect('mauvais', { 'X-Forwarded-For': `203.0.113.${attempt}` })).status).toBe(401);
+    expect((await connect(PASSWORD, { 'X-Forwarded-For': '203.0.113.99' })).status).toBe(429);
   });
 
   it('refuse une demande de connexion mal formée', async () => {

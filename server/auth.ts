@@ -53,14 +53,28 @@ function cookiesOf(request: IncomingMessage): Map<string, string> {
   return cookies;
 }
 
-const isLoopback = (address: string | undefined): boolean =>
+export const isLoopback = (address: string | undefined): boolean =>
   address === '127.0.0.1' || address === '::1' || address === '::ffff:127.0.0.1';
 
-function clientOf(request: IncomingMessage): string {
-  const direct = request.socket.remoteAddress;
-  const forwarded = request.headers['x-forwarded-for'];
-  const first = (Array.isArray(forwarded) ? forwarded[0] : forwarded)?.split(',')[0]?.trim();
-  return isLoopback(direct) && first ? first : (direct ?? 'inconnu');
+export function isPrivateAddress(address: string | undefined): boolean {
+  if (!address) return false;
+  if (isLoopback(address)) return true;
+  const plain = address.replace(/^::ffff:/i, '');
+  const ipv4 = /^(\d{1,3})\.(\d{1,3})\.\d{1,3}\.\d{1,3}$/.exec(plain);
+  if (!ipv4) return /^f[cd][\da-f]{2}:/i.test(plain);
+  const [first, second] = [Number(ipv4[1]), Number(ipv4[2])];
+  return first === 10 || (first === 172 && second >= 16 && second <= 31) || (first === 192 && second === 168);
+}
+
+function clientOf(request: IncomingMessage, trustProxy: (address: string) => boolean): string {
+  const direct = request.socket.remoteAddress ?? 'inconnu';
+  const header = request.headers['x-forwarded-for'];
+  const hops = (Array.isArray(header) ? header.join(',') : (header ?? ''))
+    .split(',')
+    .map((hop) => hop.trim())
+    .filter((hop) => hop !== '');
+  const nearest = hops[hops.length - 1];
+  return nearest && trustProxy(direct) ? nearest : direct;
 }
 
 const isSecure = (request: IncomingMessage): boolean =>
@@ -104,6 +118,7 @@ export interface GateOptions {
   secret: string;
   now?: () => number;
   failureDelayMs?: number;
+  trustProxy?: (address: string) => boolean;
 }
 
 export class Gate {
@@ -111,6 +126,7 @@ export class Gate {
   private readonly secret: string;
   private readonly now: () => number;
   private readonly failureDelayMs: number;
+  private readonly trustProxy: (address: string) => boolean;
   private readonly failures = new Map<string, number[]>();
 
   constructor(options: GateOptions) {
@@ -118,6 +134,7 @@ export class Gate {
     this.secret = options.secret;
     this.now = options.now ?? Date.now;
     this.failureDelayMs = options.failureDelayMs ?? FAILURE_DELAY_MS;
+    this.trustProxy = options.trustProxy ?? isLoopback;
   }
 
   allows(request: IncomingMessage): boolean {
@@ -131,7 +148,7 @@ export class Gate {
   }
 
   async login(request: IncomingMessage, response: ServerResponse): Promise<void> {
-    const client = clientOf(request);
+    const client = clientOf(request, this.trustProxy);
     const retryAfter = this.lockedFor(client);
     if (retryAfter > 0) {
       return reply(

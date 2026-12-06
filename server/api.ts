@@ -7,6 +7,7 @@ import type { Gate } from './auth';
 import { readSubscriber, type PushHub } from './push';
 
 const MAX_BODY_LENGTH = 200_000;
+const HEARTBEAT_MS = 25_000;
 const IMMUTABLE = 'public, max-age=31536000, immutable';
 const TEXT = 'text/plain; charset=utf-8';
 const NOT_BUILT = 'Appli non construite : lance « npm run build » puis redémarre le serveur.';
@@ -29,6 +30,7 @@ export interface RequestHandlerOptions {
   staticDir: string;
   push: PushHub;
   gate?: Gate | null;
+  heartbeatMs?: number;
 }
 
 interface ActionCall {
@@ -86,6 +88,7 @@ export function createRequestHandler({
   staticDir,
   push,
   gate = null,
+  heartbeatMs = HEARTBEAT_MS,
 }: RequestHandlerOptions): RequestHandler {
   const root = resolve(staticDir);
   const index = join(root, 'index.html');
@@ -99,15 +102,27 @@ export function createRequestHandler({
     for (const stream of streams) stream.write(message);
   });
 
+  let heartbeat: ReturnType<typeof setInterval> | null = null;
+  const beat = (): void => {
+    for (const stream of streams) stream.write(': ping\n\n');
+  };
+
   const openStream = (request: IncomingMessage, response: ServerResponse): void => {
     response.writeHead(200, {
       'Content-Type': 'text/event-stream',
       'Cache-Control': 'no-store',
       Connection: 'keep-alive',
+      'X-Accel-Buffering': 'no',
     });
     response.write(event());
     streams.add(response);
-    request.on('close', () => streams.delete(response));
+    heartbeat ??= setInterval(beat, heartbeatMs);
+    request.on('close', () => {
+      streams.delete(response);
+      if (streams.size > 0 || !heartbeat) return;
+      clearInterval(heartbeat);
+      heartbeat = null;
+    });
   };
 
   const runAction = async (request: IncomingMessage, response: ServerResponse): Promise<void> => {

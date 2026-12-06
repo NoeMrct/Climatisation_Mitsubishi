@@ -11,7 +11,7 @@ import { attempt, attemptAsync } from '../src/lib/attempt';
 import { AppController } from '../src/store/controller';
 import { loadState, type PersistedState } from '../src/store/storage';
 import { createRequestHandler } from './api';
-import { Gate, accessSecret, isPasswordHash } from './auth';
+import { Gate, accessSecret, isLoopback, isPasswordHash, isPrivateAddress } from './auth';
 import type { Brand } from '../src/domain/profile';
 import { AutoClim } from './AutoClim';
 import { DEFAULT_CONFIG, fileStore, loadConfig, loadTls, saveClim, saveClimAddress, type HttpsConfig } from './config';
@@ -52,7 +52,8 @@ if (config.motDePasse !== null && !isPasswordHash(config.motDePasse)) {
   console.error('Clé « motDePasse » illisible dans clim.config.json : lance « npm run mot-de-passe » pour la créer.');
   process.exit(1);
 }
-const gate = config.motDePasse ? new Gate({ hash: config.motDePasse, secret: accessSecret(store) }) : null;
+const trustProxy = process.env.CLIM_PROXY === '1' ? isPrivateAddress : isLoopback;
+const gate = config.motDePasse ? new Gate({ hash: config.motDePasse, secret: accessSecret(store), trustProxy }) : null;
 const BRAND_NAMES: Record<Brand, string> = { mitsubishi: 'Mitsubishi', daikin: 'Daikin' };
 
 const connect = (marque: Brand, address: string): DaikinClim | LocalClim =>

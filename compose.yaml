@@ -4,6 +4,7 @@ services:
     restart: unless-stopped
     environment:
       TZ: Europe/Paris
+      CLIM_PROXY: '1'
     volumes:
       - ./donnees:/donnees
     ports:
