@@ -1,0 +1,11 @@
+services:
+  clim:
+    build: .
+    restart: unless-stopped
+    environment:
+      TZ: Europe/Paris
+      CLIM_PROXY: '1'
+    volumes:
+      - ./donnees:/donnees
+    ports:
+      - '127.0.0.1:8787:8787'

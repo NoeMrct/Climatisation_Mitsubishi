@@ -11,6 +11,7 @@ import { attempt, attemptAsync } from '../src/lib/attempt';
 import { AppController } from '../src/store/controller';
 import { loadState, type PersistedState } from '../src/store/storage';
 import { createRequestHandler } from './api';
+import { Gate, accessSecret, isLoopback, isPasswordHash, isPrivateAddress } from './auth';
 import type { Brand } from '../src/domain/profile';
 import { AutoClim } from './AutoClim';
 import { DEFAULT_CONFIG, fileStore, loadConfig, loadTls, saveClim, saveClimAddress, type HttpsConfig } from './config';
@@ -24,6 +25,7 @@ import { PushHub } from './push';
 import { fetchOutdoorTemp } from './weather';
 
 const ROOT = process.cwd();
+const DATA = process.env.CLIM_DONNEES || ROOT;
 const WEATHER_EVERY_MS = 10 * 60_000;
 
 const firstState = (): PersistedState => ({
@@ -42,9 +44,16 @@ const lanAddresses = (scheme: 'http' | 'https', port: number): string =>
     .map((info) => `${scheme}://${info?.address}:${port}`)
     .join(' ou ');
 
-const configFile = join(ROOT, 'clim.config.json');
+const configFile = join(DATA, 'clim.config.json');
 const config = loadConfig(configFile);
-const store = fileStore(join(ROOT, 'clim.state.json'));
+const store = fileStore(join(DATA, 'clim.state.json'));
+
+if (config.motDePasse !== null && !isPasswordHash(config.motDePasse)) {
+  console.error('Clé « motDePasse » illisible dans clim.config.json : lance « npm run mot-de-passe » pour la créer.');
+  process.exit(1);
+}
+const trustProxy = process.env.CLIM_PROXY === '1' ? isPrivateAddress : isLoopback;
+const gate = config.motDePasse ? new Gate({ hash: config.motDePasse, secret: accessSecret(store), trustProxy }) : null;
 const BRAND_NAMES: Record<Brand, string> = { mitsubishi: 'Mitsubishi', daikin: 'Daikin' };
 
 const connect = (marque: Brand, address: string): DaikinClim | LocalClim =>
@@ -105,12 +114,13 @@ const refreshWeather = async (): Promise<void> => {
 void refreshWeather();
 setInterval(() => void refreshWeather(), WEATHER_EVERY_MS);
 
-const handler = createRequestHandler({ controller, staticDir: join(ROOT, 'dist'), push });
+const handler = createRequestHandler({ controller, staticDir: join(ROOT, 'dist'), push, gate });
 
 createServer(handler).listen(config.port, () => {
   if (config.marque === 'auto') console.log('Clim : serveur prêt, recherche de la clim sur le réseau local.');
   else
     console.log(`Clim : serveur prêt, clim ${config.marque === 'daikin' ? 'Daikin ' : ''}attendue à ${config.clim}.`);
+  if (gate) console.log('Accès protégé par mot de passe.');
   console.log(`Sur ce PC : http://localhost:${config.port}`);
   console.log(`Sur le téléphone (même Wi-Fi) : ${lanAddresses('http', config.port)}`);
 });

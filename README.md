@@ -74,14 +74,15 @@ npm run serveur    # relance le serveur sans reconstruire
 
 Au premier lancement, le serveur crée `clim.config.json` à la racine (modèle : `clim.config.example.json`) :
 
-| Clé       | Rôle                                                                              |
-| --------- | --------------------------------------------------------------------------------- |
-| `marque`  | `auto` (par défaut) : le serveur trouve la clim ; ou `mitsubishi`, `daikin`       |
-| `clim`    | Adresse IP de l'unité sur le réseau local                                         |
-| `port`    | Port du serveur (8787 par défaut)                                                 |
-| `meteo`   | Latitude et longitude utilisées pour la température dehors                        |
-| `https`   | Port, certificat et clé d'un accès HTTPS en plus (`null` : éteint), voir plus bas |
-| `contact` | Adresse `https:` ou `mailto:` transmise aux services de push avec chaque envoi    |
+| Clé          | Rôle                                                                              |
+| ------------ | --------------------------------------------------------------------------------- |
+| `marque`     | `auto` (par défaut) : le serveur trouve la clim ; ou `mitsubishi`, `daikin`       |
+| `clim`       | Adresse IP de l'unité sur le réseau local                                         |
+| `port`       | Port du serveur (8787 par défaut)                                                 |
+| `meteo`      | Latitude et longitude utilisées pour la température dehors                        |
+| `https`      | Port, certificat et clé d'un accès HTTPS en plus (`null` : éteint), voir plus bas |
+| `contact`    | Adresse `https:` ou `mailto:` transmise aux services de push avec chaque envoi    |
+| `motDePasse` | Empreinte du mot de passe de l'appli (`null` : accès libre), voir plus bas        |
 
 Avec `"marque": "auto"`, le serveur cherche la clim au démarrage : d'abord à l'adresse `clim`, puis par la diffusion
 des modules Daikin, enfin en balayant le réseau. Il note ensuite sa marque et son adresse dans `clim.config.json`, et
@@ -206,6 +207,44 @@ par un réseau privé, gratuit pour un usage personnel. Valable pour les deux ma
 - La même adresse sert à la maison et dehors, tant que Tailscale reste actif sur le téléphone (VPN à la demande).
 - Ne jamais rediriger le port 8787 depuis la box : le serveur n'a pas d'authentification.
 
+## Mot de passe
+
+Dès que l'appli est joignable depuis Internet, elle doit être protégée :
+
+```bash
+npm run mot-de-passe   # demande le mot de passe deux fois et range son empreinte dans clim.config.json
+```
+
+Au redémarrage, l'appli affiche un écran de connexion. Une connexion vaut un an sur l'appareil (cookie `HttpOnly`,
+`Secure` derrière HTTPS). Cinq erreurs en un quart d'heure bloquent l'adresse le temps restant. Changer de mot de passe
+déconnecte tous les appareils. Sans clé `motDePasse`, rien ne change pour un usage à la maison.
+
+## Héberger sur un VPS
+
+Le serveur peut tourner sur un VPS, à condition que celui-ci joigne la clim. Avec une Freebox, son serveur VPN
+WireGuard fait le pont : le VPS s'y connecte comme un appareil de la maison, sans aucune machine allumée chez soi.
+
+1. Dans l'appli Free : activer le serveur VPN WireGuard, ajouter un appareil pour le VPS et récupérer son fichier
+   `.conf`. Réserver aussi l'adresse IP de la clim, qui ne doit plus changer.
+2. Sur le VPS, installer WireGuard et ce fichier en ne gardant dans `AllowedIPs` que l'adresse de la clim (`/32`),
+   sans ligne `DNS`, puis ajouter le partage de connexion pour les conteneurs :
+
+   ```ini
+   PostUp = iptables -t nat -A POSTROUTING -o %i -j MASQUERADE
+   PostDown = iptables -t nat -D POSTROUTING -o %i -j MASQUERADE
+   ```
+
+3. Copier le dépôt sur le VPS, créer `donnees/clim.config.json` avec la marque, l'adresse de la clim et le mot de
+   passe, puis `docker compose up -d --build`. Le dossier `donnees` garde configuration et réglages.
+4. Mettre devant le serveur, qui n'écoute que sur `127.0.0.1:8787` et le réseau Docker, un proxy HTTPS (Nginx Proxy
+   Manager, Caddy…) qui transmet `X-Forwarded-For` et `X-Forwarded-Proto`. Avec `CLIM_PROXY=1`, déjà dans
+   `compose.yaml`, l'adresse du client est lue dans `X-Forwarded-For` quand la requête vient d'une adresse privée :
+   les erreurs de mot de passe sont comptées par client, pas pour le proxy. Le flux `/api/events` demande lui-même
+   à nginx de ne pas le garder en tampon et envoie un battement toutes les 25 secondes pour rester ouvert.
+
+La recherche automatique de la clim ne traverse pas le tunnel : l'adresse notée dans `clim.config.json` est essayée en
+premier, d'où l'adresse réservée. Ne faire tourner qu'un serveur à la fois pour une même clim.
+
 ## Scripts
 
 | Commande               | Rôle                                                  |
@@ -220,6 +259,7 @@ par un réseau privé, gratuit pour un usage personnel. Valable pour les deux ma
 | `npm run typecheck`    | TypeScript seul                                       |
 | `npm run format`       | Met en forme avec Prettier                            |
 | `npm run check`        | Mise en forme, lint, types et tests, comme en CI      |
+| `npm run mot-de-passe` | Crée ou change le mot de passe de l'appli             |
 
 ## Architecture
 
@@ -266,6 +306,7 @@ server/
   push.ts       Abonnés aux notifications et envoi à chacun
   webPush.ts    Protocole Web Push : chiffrement du message et identification VAPID
   config.ts     Configuration, certificat HTTPS et état enregistrés sur disque
+  auth.ts       Mot de passe : empreinte scrypt, session signée, limite d'essais
   weather.ts    Température extérieure
   daikin/       Liaison locale avec une Daikin
     adapter.ts      Requêtes au module et reconnaissance de son protocole

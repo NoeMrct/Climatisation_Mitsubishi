@@ -20,6 +20,7 @@ export interface Config {
   meteo: Coordinates;
   https: HttpsConfig | null;
   contact: string;
+  motDePasse: string | null;
 }
 
 export interface Tls {
@@ -36,6 +37,7 @@ export const DEFAULT_CONFIG: Config = {
   meteo: { latitude: 48.8566, longitude: 2.3522 },
   https: null,
   contact: 'https://github.com/NoeMrct/Climatisation_Mitsubishi',
+  motDePasse: null,
 };
 
 const BRANDS: readonly BrandChoice[] = ['mitsubishi', 'daikin', 'auto'];
@@ -54,6 +56,7 @@ export function loadConfig(file: string): Config {
     marque: BRANDS.find((brand) => brand === saved?.marque) ?? DEFAULT_CONFIG.marque,
     meteo: { ...DEFAULT_CONFIG.meteo, ...saved?.meteo },
     https: saved?.https ? { ...DEFAULT_HTTPS, ...saved.https } : null,
+    motDePasse: typeof saved?.motDePasse === 'string' && saved.motDePasse !== '' ? saved.motDePasse : null,
   };
 }
 
