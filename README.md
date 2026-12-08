@@ -227,11 +227,14 @@ WireGuard fait le pont : le VPS s'y connecte comme un appareil de la maison, san
 1. Dans l'appli Free : activer le serveur VPN WireGuard, ajouter un appareil pour le VPS et récupérer son fichier
    `.conf`. Réserver aussi l'adresse IP de la clim, qui ne doit plus changer.
 2. Sur le VPS, installer WireGuard et ce fichier en ne gardant dans `AllowedIPs` que l'adresse de la clim (`/32`),
-   sans ligne `DNS`, puis ajouter le partage de connexion pour les conteneurs :
+   sans ligne `DNS`, puis ajouter le partage de connexion pour les conteneurs et l'ajustement de la taille des
+   paquets, sans lequel les réponses de la clim se perdent dans le tunnel :
 
    ```ini
    PostUp = iptables -t nat -A POSTROUTING -o %i -j MASQUERADE
+   PostUp = iptables -t mangle -A FORWARD -o %i -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --clamp-mss-to-pmtu
    PostDown = iptables -t nat -D POSTROUTING -o %i -j MASQUERADE
+   PostDown = iptables -t mangle -D FORWARD -o %i -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --clamp-mss-to-pmtu
    ```
 
 3. Copier le dépôt sur le VPS, créer `donnees/clim.config.json` avec la marque, l'adresse de la clim et le mot de
