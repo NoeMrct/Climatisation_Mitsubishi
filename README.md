@@ -1,5 +1,7 @@
 # Climatisation Mitsubishi
 
+[![CI](https://github.com/NoeMrct/Climatisation_Mitsubishi/actions/workflows/ci.yml/badge.svg)](https://github.com/NoeMrct/Climatisation_Mitsubishi/actions/workflows/ci.yml)
+
 Appli web installable (PWA) et serveur Node pour piloter une climatisation Mitsubishi Electric **MSZ-FT** depuis le
 téléphone et le PC, à la maison comme dehors : pas de compte cloud, pas de matériel à ajouter.
 
@@ -247,7 +249,7 @@ WireGuard fait le pont : le VPS s'y connecte comme un appareil de la maison, san
    PostDown = iptables -t mangle -D FORWARD -o %i -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --clamp-mss-to-pmtu
    ```
 
-3. Copier le dépôt sur le VPS, créer `donnees/clim.config.json` avec la marque, l'adresse de la clim et le mot de
+3. Cloner le dépôt sur le VPS, créer `donnees/clim.config.json` avec la marque, l'adresse de la clim et le mot de
    passe, puis `docker compose up -d --build`. Le dossier `donnees` garde configuration et réglages.
 4. Mettre devant le serveur, qui n'écoute que sur `127.0.0.1:8787` et le réseau Docker, un proxy HTTPS (Nginx Proxy
    Manager, Caddy…) qui transmet `X-Forwarded-For` et `X-Forwarded-Proto`. Avec `CLIM_PROXY=1`, déjà dans
@@ -258,7 +260,7 @@ WireGuard fait le pont : le VPS s'y connecte comme un appareil de la maison, san
    en fournit une à partir de l'adresse IP du VPS : `https://clim.203-0-113-10.sslip.io` mène à `203.0.113.10`.
 6. Ouvrir cette adresse sur chaque appareil, se connecter, installer l'appli et activer les notifications push.
 
-Pour mettre à jour : remplacer les fichiers du dépôt, garder `donnees`, puis relancer `docker compose up -d --build`.
+Pour mettre à jour : `git pull`, puis `docker compose up -d --build`. Le dossier `donnees` n'est pas touché.
 
 Le même tunnel peut servir à d'autres applis de la maison : ajouter l'adresse de l'appareil à `AllowedIPs`, séparée par
 une virgule, puis donner à chaque appli son adresse dans le proxy. Changer l'adresse d'une appli déjà installée demande
