@@ -3,7 +3,7 @@ import type { PushStatus } from '../domain/push';
 import type { RegulationSettings } from '../domain/regulation';
 import type { Schedule } from '../domain/schedule';
 import type { ClimCommand } from '../domain/types';
-import { attempt, attemptAsync } from '../lib/attempt';
+import { attempt } from '../lib/attempt';
 import { detectDeviceClass } from '../services/platform';
 import { disablePush, enablePush, initialPushStatus, resumePush } from '../services/push';
 import type { AppApi, RemoteAction } from './api';
@@ -20,13 +20,23 @@ function readCache(): Snapshot | null {
   return raw ? (attempt(() => JSON.parse(raw) as Snapshot) ?? null) : null;
 }
 
+export class AccessRequired extends Error {
+  constructor() {
+    super('connexion requise');
+    this.name = 'AccessRequired';
+  }
+}
+
 async function fetchSnapshot(): Promise<Snapshot | null> {
   const response = await fetch('/api/snapshot', { signal: AbortSignal.timeout(CONNECT_TIMEOUT_MS) });
+  if (response.status === 401) throw new AccessRequired();
   const isJson = response.headers.get('content-type')?.includes('json') ?? false;
   return response.ok && isJson ? ((await response.json()) as Snapshot) : null;
 }
 
 export class RemoteController implements AppApi {
+  static onLocked: () => void = () => window.location.reload();
+
   private snapshot: Snapshot;
   private remote: Snapshot;
   private source: EventSource | null = null;
@@ -41,7 +51,10 @@ export class RemoteController implements AppApi {
   }
 
   static async connect(): Promise<RemoteController | null> {
-    const live = await attemptAsync(fetchSnapshot);
+    const live = await fetchSnapshot().catch((error: unknown) => {
+      if (error instanceof AccessRequired) throw error;
+      return null;
+    });
     if (live) return new RemoteController(live);
     const cached = readCache();
     return cached ? new RemoteController(offline(cached)) : null;
@@ -135,6 +148,9 @@ export class RemoteController implements AppApi {
 
   private markOffline(): void {
     this.accept(offline(this.remote), false);
+    void fetchSnapshot().catch((error: unknown) => {
+      if (error instanceof AccessRequired) RemoteController.onLocked();
+    });
   }
 
   private call(name: RemoteAction, ...args: unknown[]): void {
@@ -142,6 +158,10 @@ export class RemoteController implements AppApi {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ name, args }),
-    }).catch(() => this.markOffline());
+    })
+      .then((response) => {
+        if (response.status === 401) RemoteController.onLocked();
+      })
+      .catch(() => this.markOffline());
   }
 }

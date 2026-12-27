@@ -22,13 +22,19 @@ export const FLOW_PROFILES: Record<FlowLevel, FlowProfile> = {
   6: { streaks: 10, dash: 22, gap: 38, width: 2.1, opacity: 1, pace: 0.24 },
 };
 
-const FAN_LEVEL: Record<Exclude<FanSpeed, 'auto'>, FlowLevel> = { quiet: 1, 1: 2, 2: 3, 3: 4, 4: 5 };
 const FULL_OUTPUT = 0.9;
+const SPEED_LEVELS = 4;
 
-export function flowLevel(clim: ClimState, now: number): FlowLevel {
+function fanLevel(fan: Exclude<FanSpeed, 'auto'>, speeds: number): FlowLevel {
+  if (fan === 'quiet') return 1;
+  const level = 1 + Math.round((Math.min(fan, speeds) * SPEED_LEVELS) / Math.max(1, speeds));
+  return Math.max(2, Math.min(5, level)) as FlowLevel;
+}
+
+export function flowLevel(clim: ClimState, now: number, speeds = SPEED_LEVELS): FlowLevel {
   if (isPowerful(clim.settings, now)) return 6;
   const fan = effectiveFan(clim.settings, now);
-  if (fan !== 'auto') return FAN_LEVEL[fan];
+  if (fan !== 'auto') return fanLevel(fan, speeds);
   if (clim.output >= FULL_OUTPUT) return 4;
   return clim.output > 0 ? 3 : 2;
 }

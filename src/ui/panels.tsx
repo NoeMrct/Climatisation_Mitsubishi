@@ -1,7 +1,6 @@
 import {
   ECONO_OFFSET,
   NIGHT_OFFSET,
-  SETPOINT_RANGE,
   canEconoCool,
   canISave,
   canPowerful,
@@ -9,26 +8,45 @@ import {
   hasSetpoint,
 } from '../domain/capabilities';
 import { isPowerful } from '../domain/clim';
-import { aimLabel, swingLabel } from '../domain/airflow';
+import { aimHint, aimLabel, swingLabel, type GridCell } from '../domain/airflow';
 import { FLOW_PROFILES, flowLevel } from '../domain/flow';
 import { formatTemp } from '../domain/format';
 import type { Segment } from '../domain/schedule';
 import type { ClimCommand, FanSpeed } from '../domain/types';
 import { useApp, useController } from '../store/hooks';
-import { MODE_LIST, climLook, fanLabel, modeInfo } from '../store/view';
+import { climLook, fanLabel, modeInfo, modeSub, offeredModes, profileOf } from '../store/view';
 import { Radio, Switch } from './controls';
 import { Icon, type IconName } from './icons';
 import { LINKS } from './routes';
 import { Stage, StageBlock } from './Stage';
 
+const SPEEDS = [1, 2, 3, 4, 5] as const satisfies readonly FanSpeed[];
+const MITSUBISHI_BARS = [0.375, 0.58, 0.79, 1];
+
+const barRatios = (count: number): number[] =>
+  count === MITSUBISHI_BARS.length
+    ? MITSUBISHI_BARS
+    : Array.from({ length: count }, (_, index) => (count === 1 ? 1 : 0.375 + (0.625 * index) / (count - 1)));
+
 export function ClimStage({ desktop = false }: { desktop?: boolean }) {
-  const { clim, now } = useApp();
+  const { clim, now, device } = useApp();
   const controller = useController();
   const { settings } = clim;
+  const { airflow, fanSpeeds } = profileOf(device);
   const { look, accent, unitLabel } = climLook(clim);
   const press = desktop ? 'clique sur' : 'touche';
-  let hint = `Glisse le flux · ${press} la clim pour éteindre`;
+  const glide = aimHint(airflow);
+  let hint = glide
+    ? `${glide} · ${press} la clim pour éteindre`
+    : `${desktop ? 'Clique sur' : 'Touche'} la clim pour éteindre`;
   if (!settings.power) hint = desktop ? 'Clique sur la clim pour l’allumer' : ' ';
+
+  const aim = (cell: GridCell): void =>
+    controller.command({
+      type: 'vanes',
+      ...(airflow.rows ? { v: cell.row } : {}),
+      ...(airflow.cols ? { h: cell.col } : {}),
+    });
 
   return (
     <StageBlock hint={hint}>
@@ -39,9 +57,10 @@ export function ClimStage({ desktop = false }: { desktop?: boolean }) {
         power={settings.power}
         v={settings.vaneV}
         h={settings.vaneH}
-        flow={FLOW_PROFILES[flowLevel(clim, now)]}
+        flow={FLOW_PROFILES[flowLevel(clim, now, fanSpeeds)]}
         desktop={desktop}
-        onAim={(cell) => controller.command({ type: 'vanes', v: cell.row, h: cell.col })}
+        airflow={airflow}
+        onAim={aim}
         onTogglePower={() => controller.command({ type: 'power', on: !settings.power })}
       />
     </StageBlock>
@@ -49,12 +68,12 @@ export function ClimStage({ desktop = false }: { desktop?: boolean }) {
 }
 
 export function TempBlock() {
-  const { clim, now } = useApp();
+  const { clim, now, device } = useApp();
   const controller = useController();
   const { settings } = clim;
   const { label, icon } = climLook(clim);
   const setpoint = currentSetpoint(settings);
-  const range = hasSetpoint(settings.mode) ? SETPOINT_RANGE[settings.mode] : null;
+  const range = hasSetpoint(settings.mode) ? profileOf(device).setpointRange[settings.mode] : null;
   const outdoor = clim.outdoorTemp === null ? '' : ` · Extérieur ${formatTemp(clim.outdoorTemp)}°`;
 
   const tags: [IconName, string][] = [];
@@ -170,83 +189,108 @@ interface FanControlsProps {
 }
 
 export function FanControls({ compact = false }: FanControlsProps) {
-  const { clim } = useApp();
+  const { clim, device } = useApp();
   const controller = useController();
+  const { fanSpeeds, quiet } = profileOf(device);
   const { fan } = clim.settings;
   const barMax = compact ? 40 : 36;
-  const heights = [0.375, 0.58, 0.79, 1].map((ratio) => Math.round(barMax * ratio));
+  const heights = barRatios(fanSpeeds).map((ratio) => Math.round(barMax * ratio));
+  const speeds = SPEEDS.slice(0, fanSpeeds);
   const pill = compact ? 'pill pill--40' : 'pill';
   const pick = (next: FanSpeed) => () => controller.command({ type: 'fan', fan: next });
 
   return (
     <>
-      <div className="grid-2">
+      <div className={quiet ? 'grid-2' : 'grid-1'}>
         <button type="button" className={pill} aria-pressed={fan === 'auto'} onClick={pick('auto')}>
           Auto
         </button>
-        <button type="button" className={pill} aria-pressed={fan === 'quiet'} onClick={pick('quiet')}>
-          Silencieux
-        </button>
+        {quiet && (
+          <button type="button" className={pill} aria-pressed={fan === 'quiet'} onClick={pick('quiet')}>
+            Silencieux
+          </button>
+        )}
       </div>
-      <div className="grid-4">
-        {([1, 2, 3, 4] as const).map((speed) => {
-          const lit = typeof fan === 'number' && speed <= fan;
-          return (
-            <button
-              key={speed}
-              type="button"
-              className={lit ? 'fan-bar fan-bar--lit' : 'fan-bar'}
-              style={{ height: barMax + 22 }}
-              aria-label={`Vitesse ${speed}`}
-              aria-pressed={fan === speed}
-              onClick={pick(speed)}
-            >
-              <span className="fan-bar__fill" style={{ height: heights[speed - 1] }} />
-              <span className="fan-bar__number">{speed}</span>
-            </button>
-          );
-        })}
-      </div>
+      {speeds.length > 0 && (
+        <div className={`grid-${speeds.length}`}>
+          {speeds.map((speed) => {
+            const lit = typeof fan === 'number' && speed <= fan;
+            return (
+              <button
+                key={speed}
+                type="button"
+                className={lit ? 'fan-bar fan-bar--lit' : 'fan-bar'}
+                style={{ height: barMax + 22 }}
+                aria-label={`Vitesse ${speed}`}
+                aria-pressed={fan === speed}
+                onClick={pick(speed)}
+              >
+                <span className="fan-bar__fill" style={{ height: heights[speed - 1] }} />
+                <span className="fan-bar__number">{speed}</span>
+              </button>
+            );
+          })}
+        </div>
+      )}
     </>
   );
 }
 
+interface Chip {
+  icon: IconName;
+  text: string;
+  label: string;
+  pressed: boolean;
+  command: ClimCommand;
+}
+
 export function AimChips() {
-  const { clim } = useApp();
+  const { clim, device } = useApp();
   const controller = useController();
+  const { airflow } = profileOf(device);
   const { vaneV, vaneH, lastRow, lastCol } = clim.settings;
-  const chips: { icon: IconName; text: string; label: string; pressed: boolean; command: ClimCommand }[] = [
-    {
-      icon: 'auto',
-      text: 'Auto',
-      label: 'Hauteur automatique',
-      pressed: vaneV === 'auto',
-      command: { type: 'vanes', v: vaneV === 'auto' ? lastRow : 'auto' },
-    },
-    {
-      icon: 'swingv',
-      text: 'Oscillation',
-      label: 'Oscillation verticale',
-      pressed: vaneV === 'swing',
-      command: { type: 'vanes', v: vaneV === 'swing' ? lastRow : 'swing' },
-    },
-    {
-      icon: 'swingh',
-      text: 'Balayage',
-      label: 'Balayage horizontal',
-      pressed: vaneH === 'swing',
-      command: { type: 'vanes', h: vaneH === 'swing' ? lastCol : 'swing' },
-    },
-    {
-      icon: 'hsplit',
-      text: 'Large',
-      label: 'Souffle des deux côtés',
-      pressed: vaneH === 'split',
-      command: { type: 'vanes', h: vaneH === 'split' ? lastCol : 'split' },
-    },
+  const offered: (Chip | null)[] = [
+    airflow.autoV
+      ? {
+          icon: 'auto',
+          text: 'Auto',
+          label: 'Hauteur automatique',
+          pressed: vaneV === 'auto',
+          command: { type: 'vanes', v: vaneV === 'auto' ? lastRow : 'auto' },
+        }
+      : null,
+    airflow.swingV
+      ? {
+          icon: 'swingv',
+          text: 'Oscillation',
+          label: 'Oscillation verticale',
+          pressed: vaneV === 'swing',
+          command: { type: 'vanes', v: vaneV === 'swing' ? lastRow : 'swing' },
+        }
+      : null,
+    airflow.swingH
+      ? {
+          icon: 'swingh',
+          text: 'Balayage',
+          label: 'Balayage horizontal',
+          pressed: vaneH === 'swing',
+          command: { type: 'vanes', h: vaneH === 'swing' ? lastCol : 'swing' },
+        }
+      : null,
+    airflow.split
+      ? {
+          icon: 'hsplit',
+          text: 'Large',
+          label: 'Souffle des deux côtés',
+          pressed: vaneH === 'split',
+          command: { type: 'vanes', h: vaneH === 'split' ? lastCol : 'split' },
+        }
+      : null,
   ];
+  const chips = offered.filter((chip): chip is Chip => chip !== null);
+  if (chips.length === 0) return null;
   return (
-    <div className="grid-4">
+    <div className={`grid-${chips.length}`}>
       {chips.map((chip) => (
         <button
           key={chip.text}
@@ -265,16 +309,19 @@ export function AimChips() {
 }
 
 export function AimText() {
-  const { settings } = useApp().clim;
-  return <>{settings.power ? aimLabel(settings.vaneV, settings.vaneH) : 'Éteinte'}</>;
+  const { clim, device } = useApp();
+  const { settings } = clim;
+  const { airflow } = profileOf(device);
+  return <>{settings.power ? aimLabel(settings.vaneV, settings.vaneH, null, airflow) : 'Éteinte'}</>;
 }
 
 export function ModeList({ compact = false }: { compact?: boolean }) {
-  const { clim } = useApp();
+  const { clim, device } = useApp();
   const controller = useController();
+  const profile = profileOf(device);
   return (
     <div className="rows">
-      {MODE_LIST.map((item) => {
+      {offeredModes(profile).map((item) => {
         const on = item.mode === clim.settings.mode;
         return (
           <button
@@ -298,7 +345,7 @@ export function ModeList({ compact = false }: { compact?: boolean }) {
                 </span>
                 <span className="row__text">
                   <span className="row__title">{item.name}</span>
-                  <span className="row__sub">{item.sub}</span>
+                  <span className="row__sub">{modeSub(item, profile)}</span>
                 </span>
               </>
             )}

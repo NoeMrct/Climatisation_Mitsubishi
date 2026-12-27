@@ -96,7 +96,13 @@ export async function startFakeUnit(): Promise<FakeUnit> {
         request.socket.destroy();
         return;
       }
-      const payload = decrypt(/<ESV>([^<]+)<\/ESV>/.exec(body)?.[1] ?? '');
+      const sealed = /<ESV>([^<]+)<\/ESV>/.exec(body)?.[1];
+      if (!sealed) {
+        response.writeHead(404, { Connection: 'close' });
+        response.end();
+        return;
+      }
+      const payload = decrypt(sealed);
       const command = /<VALUE>([0-9a-f]+)<\/VALUE>/.exec(payload)?.[1];
       if (command) {
         commands.push(command);

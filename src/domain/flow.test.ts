@@ -22,6 +22,13 @@ describe('intensité du flux d’air', () => {
     expect(fans.map((fan) => flowLevel(clim({ fan }), NOW))).toEqual([1, 2, 3, 4, 5]);
   });
 
+  it('répartit les niveaux selon le nombre de vitesses de l’unité', () => {
+    const five = [1, 2, 3, 4, 5] as const;
+    expect(five.map((fan) => flowLevel(clim({ fan }), NOW, 5))).toEqual([2, 3, 3, 4, 5]);
+    const three = [1, 2, 3] as const;
+    expect(three.map((fan) => flowLevel(clim({ fan }), NOW, 3))).toEqual([2, 4, 5]);
+  });
+
   it('suit la puissance demandée quand la ventilation est en Auto', () => {
     expect(flowLevel(clim({}, 1), NOW)).toBe(4);
     expect(flowLevel(clim({}, 0.6), NOW)).toBe(3);

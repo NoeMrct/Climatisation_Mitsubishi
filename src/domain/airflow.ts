@@ -1,3 +1,4 @@
+import { FULL_AIRFLOW, type AirflowFeatures } from './profile';
 import type { VaneH, VaneStep, VaneV } from './types';
 
 export const STAGE = {
@@ -97,9 +98,20 @@ export interface AirflowInput {
 
 type Target = [x: number, y: number, opacity: number, clipPath: string];
 
+export const aimRow = (v: VaneV, look: Look): VaneStep => (v === 'auto' ? AUTO_ROW[look] : v === 'swing' ? 2 : v);
+
+export const aimCol = (h: VaneH): VaneStep => (h === 'swing' || h === 'split' ? 2 : h);
+
+export function constrainAim(point: Point, airflow: AirflowFeatures, v: VaneV, h: VaneH, look: Look): Point {
+  return {
+    x: airflow.cols ? point.x : colX(aimCol(h)),
+    y: airflow.rows ? point.y : rowY(aimRow(v, look)),
+  };
+}
+
 export function airflowView({ v, h, drag, look, power }: AirflowInput): AirflowView {
-  const row = v === 'auto' ? AUTO_ROW[look] : v === 'swing' ? 2 : v;
-  const col = h === 'swing' || h === 'split' ? 2 : h;
+  const row = aimRow(v, look);
+  const col = aimCol(h);
   let x = colX(col);
   let y = rowY(row);
   const targets: Target[] = [];
@@ -157,14 +169,30 @@ const COL_NAMES = ['Tout à gauche', 'Gauche', 'Centre', 'Droite', 'Tout à droi
 export const ROW_PHRASES = ['en haut', 'mi-haut', 'au milieu', 'mi-bas', 'en bas'] as const;
 export const COL_PHRASES = ['tout à gauche', 'à gauche', 'au centre', 'à droite', 'tout à droite'] as const;
 
-export function aimLabel(v: VaneV, h: VaneH, drag: Point | null = null): string {
+const joined = (parts: (string | null)[], fallback: string): string =>
+  parts.filter((part): part is string => part !== null).join(' · ') || fallback;
+
+export function aimLabel(v: VaneV, h: VaneH, drag: Point | null = null, airflow = FULL_AIRFLOW): string {
   if (drag) {
     const cell = snapToGrid(drag);
-    return `${ROW_NAMES[cell.row]} · ${COL_NAMES[cell.col]}`;
+    return joined([airflow.rows ? ROW_NAMES[cell.row] : null, airflow.cols ? COL_NAMES[cell.col] : null], '');
   }
-  const vertical = v === 'auto' ? 'Hauteur auto' : v === 'swing' ? 'Oscillation verticale' : ROW_NAMES[v];
-  const horizontal = h === 'swing' ? 'Balayage horizontal' : h === 'split' ? 'Large' : COL_NAMES[h];
-  return `${vertical} · ${horizontal}`;
+  let vertical: string | null = null;
+  if (v === 'auto') vertical = airflow.autoV ? 'Hauteur auto' : null;
+  else if (v === 'swing') vertical = 'Oscillation verticale';
+  else if (airflow.rows) vertical = ROW_NAMES[v];
+  let horizontal: string | null = null;
+  if (h === 'swing') horizontal = 'Balayage horizontal';
+  else if (h === 'split') horizontal = 'Large';
+  else if (airflow.cols) horizontal = COL_NAMES[h];
+  return joined([vertical, horizontal], 'Volets fixes');
+}
+
+export function aimHint({ rows, cols }: AirflowFeatures): string | null {
+  if (rows && cols) return 'Glisse le flux';
+  if (rows) return 'Glisse le flux en hauteur';
+  if (cols) return 'Glisse le flux sur les côtés';
+  return null;
 }
 
 export function swingLabel(v: VaneV, h: VaneH): string {

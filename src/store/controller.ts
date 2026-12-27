@@ -25,6 +25,7 @@ import {
   type NotificationText,
 } from '../domain/notify';
 import { activeRegulation } from '../domain/options';
+import type { DeviceProfile } from '../domain/profile';
 import type { PushStatus } from '../domain/push';
 import {
   DEFAULT_REGULATION,
@@ -62,7 +63,7 @@ const firstRuntime = (now: number): RegulationRuntime => ({
 export interface Snapshot {
   now: number;
   clim: ClimState;
-  device: { kind: DeviceKind; label: string };
+  device: { kind: DeviceKind; label: string; profile?: DeviceProfile };
   regulation: RegulationSettings;
   session: AutoSession | null;
   pausedUntil: number | null;
@@ -479,7 +480,7 @@ export class AppController {
     return {
       now,
       clim: this.device.getState(),
-      device: { kind: this.device.kind, label: this.device.label },
+      device: { kind: this.device.kind, label: this.device.label, profile: this.device.profile },
       regulation: this.regulation,
       session: this.runtime.session,
       pausedUntil: this.regulation.enabled && pausedUntil !== null && pausedUntil > now ? pausedUntil : null,

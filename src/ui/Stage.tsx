@@ -13,9 +13,12 @@ import {
   STAGE,
   SURFACE_HEIGHT,
   VANE_STEPS,
+  aimCol,
   aimLabel,
+  aimRow,
   airflowView,
   colX,
+  constrainAim,
   rowY,
   snapToGrid,
   surfacePoint,
@@ -25,6 +28,7 @@ import {
   type Point,
 } from '../domain/airflow';
 import type { FlowProfile } from '../domain/flow';
+import { FULL_AIRFLOW, type AirflowFeatures } from '../domain/profile';
 import type { VaneH, VaneV } from '../domain/types';
 import { attempt } from '../lib/attempt';
 import type { Accent } from '../store/view';
@@ -230,6 +234,12 @@ function Unit({ id, look, power, lamp, label }: UnitProps) {
 
 const percent = (value: number, total: number): string => `${((value / total) * 100).toFixed(3)}%`;
 
+function cellLabel({ row, col }: GridCell, airflow: AirflowFeatures): string {
+  if (!airflow.cols) return `Flux ${ROW_PHRASES[row]}`;
+  if (!airflow.rows) return `Flux ${COL_PHRASES[col]}`;
+  return `Flux ${ROW_PHRASES[row]}, ${COL_PHRASES[col]}`;
+}
+
 export interface StageProps {
   look: Look;
   accent: Accent;
@@ -239,6 +249,7 @@ export interface StageProps {
   h: VaneH;
   flow: FlowProfile;
   desktop?: boolean;
+  airflow?: AirflowFeatures;
   onAim: (cell: GridCell) => void;
   onTogglePower: () => void;
 }
@@ -252,6 +263,7 @@ export function Stage({
   h,
   flow,
   desktop = false,
+  airflow = FULL_AIRFLOW,
   onAim,
   onTogglePower,
 }: StageProps) {
@@ -259,9 +271,19 @@ export function Stage({
   const [drag, setDrag] = useState<Point | null>(null);
   const pressed = useRef(false);
   const view = airflowView({ v, h, drag, look, power });
+  const aimable = airflow.rows || airflow.cols;
+  const cells = VANE_STEPS.flatMap((row) => VANE_STEPS.map((col): GridCell => ({ row, col }))).filter(
+    ({ row, col }) => (airflow.rows || row === aimRow(v, look)) && (airflow.cols || col === aimCol(h)),
+  );
 
   const pointOf = (event: ReactPointerEvent<HTMLDivElement>): Point =>
-    surfacePoint(event.currentTarget.getBoundingClientRect(), event.clientX, event.clientY);
+    constrainAim(
+      surfacePoint(event.currentTarget.getBoundingClientRect(), event.clientX, event.clientY),
+      airflow,
+      v,
+      h,
+      look,
+    );
 
   const release = (point: Point): void => {
     pressed.current = false;
@@ -295,7 +317,7 @@ export function Stage({
   };
 
   let caption: ReactNode = null;
-  if (power) caption = <div className="stage__readout">{aimLabel(v, h, drag)}</div>;
+  if (power) caption = <div className="stage__readout">{aimLabel(v, h, drag, airflow)}</div>;
   else if (desktop) caption = <div className="stage__readout">Éteinte</div>;
   else caption = <div className="stage__invite">Touche la clim pour l’allumer</div>;
 
@@ -315,7 +337,7 @@ export function Stage({
         />
       ))}
       <Unit id={id} look={look} power={power} lamp={power ? accent.color : '#9AA0A8'} label={unitLabel} />
-      {power && (
+      {power && aimable && (
         <div
           className="stage__surface"
           onPointerDown={onPointerDown}
@@ -323,18 +345,19 @@ export function Stage({
           onPointerUp={onPointerUp}
           onPointerCancel={onPointerCancel}
         >
-          {VANE_STEPS.map((row) =>
-            VANE_STEPS.map((col) => (
-              <button
-                key={`${row}-${col}`}
-                type="button"
-                className="stage__cell"
-                aria-label={`Flux ${ROW_PHRASES[row]}, ${COL_PHRASES[col]}`}
-                style={{ left: percent(colX(col), STAGE.width), top: percent(rowY(row) - STAGE.top, SURFACE_HEIGHT) }}
-                onClick={() => onAim({ row, col })}
-              />
-            )),
-          )}
+          {cells.map((cell) => (
+            <button
+              key={`${cell.row}-${cell.col}`}
+              type="button"
+              className="stage__cell"
+              aria-label={cellLabel(cell, airflow)}
+              style={{
+                left: percent(colX(cell.col), STAGE.width),
+                top: percent(rowY(cell.row) - STAGE.top, SURFACE_HEIGHT),
+              }}
+              onClick={() => onAim(cell)}
+            />
+          ))}
         </div>
       )}
       <button

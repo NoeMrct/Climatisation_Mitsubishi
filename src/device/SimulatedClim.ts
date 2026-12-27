@@ -21,7 +21,7 @@ const STEP_MS = 15_000;
 const MAX_CATCH_UP_MS = 6 * 3_600_000;
 const HOUR_MS = 3_600_000;
 
-const FAN_CAPACITY: Record<FanSpeed, number> = { auto: 1, quiet: 0.6, 1: 0.7, 2: 0.8, 3: 0.9, 4: 1 };
+const FAN_CAPACITY: Record<FanSpeed, number> = { auto: 1, quiet: 0.6, 1: 0.7, 2: 0.8, 3: 0.9, 4: 1, 5: 1 };
 
 export function modulation(gap: number): number {
   if (gap >= 0.3) return 1;
