@@ -1,13 +1,21 @@
 # Climatisation Mitsubishi
 
 Appli web installable (PWA) et serveur Node pour piloter une climatisation Mitsubishi Electric **MSZ-FT** depuis le
-téléphone et le PC, en local : pas de compte cloud, pas de matériel à ajouter.
+téléphone et le PC, à la maison comme dehors : pas de compte cloud, pas de matériel à ajouter.
 
 - **Avec le serveur**, l'appli pilote la vraie unité par son interface Wi-Fi intégrée et partage le même état entre
-  tous les appareils du réseau.
+  tous les appareils. Il tourne sur un PC de la maison ou sur un [VPS](#héberger-sur-un-vps).
 - **Sans serveur**, elle tourne seule dans le navigateur avec une clim simulée : pratique pour développer et tester.
+- **Dehors** : un [mot de passe](#mot-de-passe) protège l'appli, joignable en 4G par un VPS ou par Tailscale.
 - **Daikin** : la même appli pilote aussi une Daikin par son module Wi-Fi, en local elle aussi, et se règle sur ce que
   l'unité sait faire. Voir [Clim Daikin](#clim-daikin).
+
+| Pour…                                    | Aller à                                          |
+| ---------------------------------------- | ------------------------------------------------ |
+| Essayer l'appli sans clim                | [Démarrage rapide](#démarrage-rapide-simulateur) |
+| Piloter la clim depuis la maison         | [Piloter la vraie clim](#piloter-la-vraie-clim)  |
+| La piloter de partout, sans PC allumé    | [Héberger sur un VPS](#héberger-sur-un-vps)      |
+| La piloter de partout, avec un PC allumé | [Tailscale](#accès-depuis-lextérieur-tailscale)  |
 
 ## Aperçu
 
@@ -45,6 +53,7 @@ téléphone et le PC, en local : pas de compte cloud, pas de matériel à ajoute
 - **Notifications push** : avant un démarrage, au lancement et à l'arrêt, reçues par le système même appli fermée.
   Rien ne s'affiche dans l'appli elle-même.
 - **Tableau de bord** : au-delà de 980 px de large, tout tient sur un seul écran.
+- **Accès à distance** : écran de connexion, session gardée un an sur chaque appareil, essais limités.
 
 ## Prérequis
 
@@ -93,7 +102,7 @@ lancement.
 Pour un diagnostic, `node outils/trouver-clim.mjs` (Mitsubishi) et `node outils/trouver-daikin.mjs` cherchent l'unité
 et affichent son adresse. Un bail DHCP fixe évite qu'elle change.
 
-Le serveur tourne sur une machine qui reste allumée. Il :
+Le serveur tourne sur une machine qui reste allumée, chez soi ou sur un [VPS](#héberger-sur-un-vps). Il :
 
 - relit l'état de l'unité toutes les 10 secondes et lui envoie les ordres (`server/LocalClim.ts`) ;
 - fait tourner la régulation, le programme et la prévision en continu ;
@@ -122,14 +131,14 @@ téléphones ou tous les PC.
 
 - **PC** : rien à préparer, `http://localhost:8787` suffit.
 - **Téléphone** : il faut l'appli installée et servie en HTTPS, avec un certificat que le téléphone accepte.
-  iOS 16.4 au minimum.
+  iOS 16.4 au minimum. Derrière un VPS ou Tailscale, le certificat est déjà reconnu : rien à préparer.
 - Toucher une prévision ouvre l'écran **Prévision** (courbe, « Démarrer maintenant », « Reporter d'1 h »,
   « Pas ce soir »). Avec Chrome ou Edge, sur PC et Android, les deux premiers choix sont aussi des boutons de la
   notification.
 - Une prévision déjà annoncée n'est pas répétée avant deux fois le délai choisi, sauf si un cycle a tourné
   entre-temps.
 
-Pour le HTTPS, [mkcert](https://github.com/FiloSottile/mkcert) crée un certificat reconnu sur le réseau local.
+Sans VPS ni Tailscale, [mkcert](https://github.com/FiloSottile/mkcert) crée un certificat reconnu sur le réseau local.
 Sur le PC du serveur, à la racine du projet, avec l'adresse IP de ce PC :
 
 ```bash
@@ -195,7 +204,8 @@ Si l'adresse de la clim change, le serveur la retrouve (diffusion UDP sur le por
 ## Accès depuis l'extérieur (Tailscale)
 
 Pour piloter la clim en 4G sans rien ouvrir sur la box, [Tailscale](https://tailscale.com) relie ses propres appareils
-par un réseau privé, gratuit pour un usage personnel. Valable pour les deux marques.
+par un réseau privé, gratuit pour un usage personnel. Valable pour les deux marques. Le PC du serveur doit rester allumé ;
+sinon, voir [Héberger sur un VPS](#héberger-sur-un-vps).
 
 1. Installer Tailscale sur le PC du serveur et sur le téléphone, connectés au même compte.
 2. Sur le PC : `tailscale serve --bg 8787`. Si Tailscale demande d'activer HTTPS, suivre le lien affiché.
@@ -205,7 +215,7 @@ par un réseau privé, gratuit pour un usage personnel. Valable pour les deux ma
 - Seuls les appareils du compte Tailscale joignent cette adresse : rien n'est exposé à Internet.
 - Le certificat est reconnu partout : sur iPhone, ni mkcert ni profil à installer.
 - La même adresse sert à la maison et dehors, tant que Tailscale reste actif sur le téléphone (VPN à la demande).
-- Ne jamais rediriger le port 8787 depuis la box : le serveur n'a pas d'authentification.
+- Ne jamais rediriger le port 8787 depuis la box, même avec un mot de passe : il circulerait en clair, sans HTTPS.
 
 ## Mot de passe
 
@@ -244,6 +254,15 @@ WireGuard fait le pont : le VPS s'y connecte comme un appareil de la maison, san
    `compose.yaml`, l'adresse du client est lue dans `X-Forwarded-For` quand la requête vient d'une adresse privée :
    les erreurs de mot de passe sont comptées par client, pas pour le proxy. Le flux `/api/events` demande lui-même
    à nginx de ne pas le garder en tampon et envoie un battement toutes les 25 secondes pour rester ouvert.
+5. Donner une adresse au proxy, avec un certificat Let's Encrypt. Sans nom de domaine, [sslip.io](https://sslip.io)
+   en fournit une à partir de l'adresse IP du VPS : `https://clim.203-0-113-10.sslip.io` mène à `203.0.113.10`.
+6. Ouvrir cette adresse sur chaque appareil, se connecter, installer l'appli et activer les notifications push.
+
+Pour mettre à jour : remplacer les fichiers du dépôt, garder `donnees`, puis relancer `docker compose up -d --build`.
+
+Le même tunnel peut servir à d'autres applis de la maison : ajouter l'adresse de l'appareil à `AllowedIPs`, séparée par
+une virgule, puis donner à chaque appli son adresse dans le proxy. Changer l'adresse d'une appli déjà installée demande
+de la réinstaller et de réactiver ses notifications.
 
 La recherche automatique de la clim ne traverse pas le tunnel : l'adresse notée dans `clim.config.json` est essayée en
 premier, d'où l'adresse réservée. Ne faire tourner qu'un serveur à la fois pour une même clim.
@@ -309,14 +328,16 @@ server/
   push.ts       Abonnés aux notifications et envoi à chacun
   webPush.ts    Protocole Web Push : chiffrement du message et identification VAPID
   config.ts     Configuration, certificat HTTPS et état enregistrés sur disque
-  auth.ts       Mot de passe : empreinte scrypt, session signée, limite d'essais
+  auth.ts       Mot de passe : empreinte scrypt, session signée, limite d'essais, adresse du client derrière un proxy
   weather.ts    Température extérieure
   daikin/       Liaison locale avec une Daikin
     adapter.ts      Requêtes au module et reconnaissance de son protocole
     DaikinClim.ts   Relevés, ordres groupés, réglages faits ailleurs
     udp.ts          Recherche des unités sur le réseau
     messages.ts     Messages de la console
-outils/        Recherche de l'unité sur le réseau, Mitsubishi ou Daikin
+outils/        Recherche de l'unité sur le réseau, Mitsubishi ou Daikin, et choix du mot de passe
+Dockerfile     Image du serveur (Node 22 Alpine)
+compose.yaml   Déploiement sur un VPS, réglages dans donnees/
 ```
 
 L'interface lit un instantané de l'état (`useApp()`) et appelle les actions du contrôleur (`useController()`).
@@ -389,15 +410,17 @@ RFC 8291. La paire de clés VAPID est créée au premier lancement et conservée
 
 ## Limites
 
-- Le serveur n'a pas d'authentification : toute personne sur le réseau local peut piloter la clim. Ne pas
-  l'exposer à Internet sans tunnel HTTPS ni contrôle d'accès.
+- Sans mot de passe, toute personne sur le réseau local peut piloter la clim. Ne pas exposer le serveur à Internet sans
+  mot de passe ni HTTPS.
+- Un seul mot de passe pour tous : il n'y a pas de compte par personne.
+- Sur un VPS, la clim ne répond plus si la box, le tunnel WireGuard ou le VPS est coupé. La télécommande reste utilisable.
 - Un réglage fait à la télécommande apparaît dans l'appli au relevé suivant.
 - La régulation est désactivée au premier lancement du serveur.
 - Le lien de l'interface Wi-Fi vers le cloud du constructeur reste actif.
 - Une notification passe par le service de push du navigateur : son contenu est chiffré de bout en bout, mais le
-  PC du serveur et l'appareil doivent tous deux avoir accès à Internet.
-- Hors du réseau local, les boutons d'une notification ne joignent pas le serveur : une notification le signale.
-  Avec Tailscale actif sur le téléphone, ils fonctionnent partout.
+  serveur et l'appareil doivent tous deux avoir accès à Internet.
+- Serveur à la maison sans Tailscale : hors du réseau local, les boutons d'une notification ne le joignent pas, et une
+  notification le signale. Avec un VPS, ou Tailscale actif sur le téléphone, ils fonctionnent partout.
 - Daikin : consigne au degré près ; une consigne au demi-degré réglée ailleurs s'affiche arrondie.
 - Daikin : seule l'oscillation se règle depuis l'appli, les volets ne prennent pas de position fixe.
 
